@@ -541,13 +541,32 @@ function buildSlab() {
     off.position.y = f * ts; for (const m of [lo, cap, off]) m.castShadow = true; g.add(lo, cap, off); g.position.set(HOME.x, yb, HOME.z); g.visible = false; slabG.add(g); S.fr = { g, lo, cap, off, yb }; }
   // 手前の縁（見せ場のカメラ＝方位 238° から見て）
   { const a = rad(238), dx = Math.sin(a), dz = -Math.cos(a); let bf = 0, bd = -1e9; for (let j = 0; j < 240; j++) { const q = ringAt(1, j / 240), d = q.x * dx + q.z * dz; if (d > bd) { bd = d; bf = j / 240; } } S.front = bf; }
-  // 待っている列：何棟分を切り上げた数（8.90 なら 9 棟）を、器のまわり（外）に、奥（カメラの反対側）から左右へ交互に（手前に並べると器が隠れる）。入りきらなければ、もう 1 周外へ
-  // 箱は長い向き（d）を縁に沿わせるので、縁に沿った間隔は d、外への厚みは w で決める（細長い駅のような物でも、列が遠くへ広がりすぎないように）
-  S.line = []; S.rows = 0; const off0 = unit.w * 0.7 + 3 * SR;
-  while (S.line.length < nLine) { const off = off0 + S.rows * unit.w * 1.5, cap = Math.max(1, Math.floor((PERIM + 2 * Math.PI * off) / (unit.d * 1.15 + 2 * SR))), m = Math.min(cap, nLine - S.line.length);
-    for (let j = 0; j < m; j++) { const q = ringAt(1, S.front + 0.5 + (j % 2 ? 1 : -1) * Math.ceil(j / 2) / cap), nx = -Math.sin(q.yaw), nz = Math.cos(q.yaw), sg = inRing(q.x + nx, q.z + nz) ? -1 : 1; S.line.push({ x: HOME.x + q.x + nx * sg * off, z: HOME.z + q.z + nz * sg * off, ry: -q.yaw }); }
-    S.rows++; }
-  S.lineR = Math.min(RMAX + off0 + (S.rows - 1) * unit.w * 1.5 + unit.w * 0.6 + unit.d * 0.25, RMAX * 2.6 + 40 * SR);   // 列まで入れた広さ（カメラ。遠くなりすぎると霧で消えるので上限）
+  S.gAll = clamp(Math.sqrt(0.85 * A / (unit.d * unit.w)), 1, 14); S.yHi = HLOD + Math.max(14 * SV, unit.hh * 0.35);   // 残りの棟が板になる広がり・降りてくる高さ
+  // 待っている棟（12-01 から、まわりに散らさず 1 つのかたまりに）：何棟分を切り上げた数（8.90 なら 9 棟）を、器の右奥（カメラから見て横の少し奥）に、同じ向き（長い向きを奥へ）・行と列・同じすき間で並べる。ひと目で数えられるように
+  // 器の手前や、画面で器と重なる所には置かない（器が隠れる・黄色どうしが混ざる）。縦長の画面などで横だと遠くなる時は、真奥（画面で器の上）へ。行の数と置き場は、カメラの引きがいちばん小さくなるものを選ぶ
+  // u＝画面の右、v＝奥（カメラの反対）。器に近い棟から順に（はじめの k0 棟が器へ引かれ、残りもその順に飛ぶので、飛ぶ棟が残っている棟を横切らない）
+  { const a = rad(238), bx = -Math.sin(a), bz = Math.cos(a), rx = -bz, rz = bx, el = rad(38), se = Math.sin(el), ce = Math.cos(el), asp = W / Math.max(H, 1), hm = Math.max(unit.hh, HLOD);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const [x, z] of RING) { const u = x * rx + z * rz, v = x * bx + z * bz; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const g = Math.max(Math.min(unit.w * 0.3, unit.hh * 0.5 + 2 * SR), 2.5 * SR), gs = Math.max((u1 - u0) * 0.15, unit.w, 8 * SR), gb = HLOD * ce / se + Math.max(unit.w, 8 * SR);   // g＝棟どうしのすき間（平たい物は狭く）、gs＝器との横のすき間、gb＝真奥の時のすき間（画面で器のてっぺんより上に出る）
+    let B0 = null;
+    for (let rows = 1; rows <= nLine; rows++) { const cols = Math.ceil(nLine / rows); if (rows > 1 && Math.ceil(nLine / (rows - 1)) === cols) continue;   // 列の数が同じなら、行の少ない方だけ
+      const bw = cols * unit.w + (cols - 1) * g, bd = rows * unit.d + (rows - 1) * g;
+      for (const side of [1, 0]) { const pu = side ? u1 + gs : (u0 + u1) / 2 - bw / 2, pv = side ? Math.max(v1, (v0 + v1) / 2 + bd) - bd : v1 + gb;   // 1＝右奥（後ろの端は器の後ろの端にそろえる）、0＝真奥
+        const U0 = Math.min(u0, pu), U1 = Math.max(u1, pu + bw), V0 = Math.min(v0, pv), V1 = Math.max(v1, pv + bd), c = Math.max((U1 - U0) / asp, (V1 - V0) * se + hm * ce) * (side ? 1 : 1.08);
+        if (!B0 || c < B0.c) B0 = { c, rows, cols, side, pu, pv }; } }
+    const { rows, cols, side, pu, pv } = B0, cells = [];
+    if (side) for (let i = 0; i < cols; i++) { const m = Math.min(rows, nLine - i * rows); for (let j = 0; j < m; j++) cells.push([i, j + (rows - m) / 2]); }   // 器に近い列から、手前から奥へ（半端な列は真ん中に）
+    else for (let j = 0; j < rows; j++) { const m = Math.min(cols, nLine - j * cols); for (let i = 0; i < m; i++) cells.push([i + (cols - m) / 2, j]); }   // 器に近い行から
+    S.line = cells.map(([i, j]) => { const u = pu + i * (unit.w + g) + unit.w / 2, v = pv + j * (unit.d + g) + unit.d / 2; return { x: HOME.x + u * rx + v * bx, z: HOME.z + u * rz + v * bz, ry: -Math.atan2(bz, bx) }; });
+    // カメラ（slabWide＝器とかたまりの両方、slabHome＝かたまりが空になってからの器だけ）：器の外形とかたまりの角が画面に収まる真ん中と広さ。手前ほど大きく見えるので、遠近を入れて何度か合わせ直す
+    // mx・my＝余白。上は見出し（とその下のぼかし）が広いので、真ん中を画面の高さの 2.5% 下げる
+    const tv = Math.tan(rad(camera.fov / 2)), th = tv * asp, ringP = (h) => RING.flatMap(([x, z]) => [[x * rx + z * rz, x * bx + z * bz, 0], [x * rx + z * rz, x * bx + z * bz, h]]);
+    const fit = (pts, mx, my) => { let uc = 0, vc = 0, yc = 0, d = 0, ex; for (const [u, v, y] of pts) { uc += u / pts.length; vc += v / pts.length; yc += y / pts.length; } for (const [u, v, y] of pts) d = Math.max(d, Math.abs(u - uc) * mx / th, Math.abs((v - vc) * se + (y - yc) * ce) * my / tv);
+      for (let it = 0; it < 6; it++) { ex = [1e9, -1e9, 1e9, -1e9]; for (const [u, v, y] of pts) { const z = d + (v - vc) * ce - (y - yc) * se, X = (u - uc) / z, Y = ((v - vc) * se + (y - yc) * ce) / z; ex = [Math.min(ex[0], X), Math.max(ex[1], X), Math.min(ex[2], Y), Math.max(ex[3], Y)]; }
+        const k = Math.max((ex[1] - ex[0]) * mx / 2 / th, (ex[3] - ex[2]) * my / 2 / tv), sy = ((ex[2] + ex[3]) / 2 + 0.05 * tv * k) * d; uc += (ex[0] + ex[1]) / 2 * d; vc += sy * se; yc += sy * ce; d *= k; }
+      return { x: HOME.x + uc * rx + vc * bx, y: yc, z: HOME.z + uc * rz + vc * bz, fw: 2 * d * th, fh: 2 * d * tv * 0.999 }; };
+    const bw = cols * unit.w + (cols - 1) * g, bd = rows * unit.d + (rows - 1) * g, blk = []; for (const u of [pu, pu + bw]) for (const v of [pv, pv + bd]) for (const y of [0, unit.hh]) blk.push([u, v, y]);
+    Object.assign(S, { rows, cols, side, wide: fit([...ringP(HLOD), ...blk], 1.1, 1.4), home: fit(ringP(S.yHi + ts), 1.35, 1.45) }); }
   // はじめの k0 棟：器に引き込んでから、切って・踏んで板にする（切る前は 1 つの箱に見えるよう、切れ目の番号を同じにしておく）。k＝何枚に切るか
   const spots = ringPts(k0, 0.7); S.nat = [];
   for (let u = 0; u < k0; u++) { const k = u === 0 ? 6 : 4, hs = unit.hh / k, g = new THREE.BoxGeometry(unit.d, hs, unit.w); g.translate(0, hs / 2, 0); idAttr(g, (236 - u * 3) / 255);
@@ -558,7 +577,6 @@ function buildSlab() {
   // 残り（列の k0 番から）：列から浮いて、空中で板になって、降りる
   const gBox = new THREE.BoxGeometry(unit.d, unit.hh, unit.w); gBox.translate(0, unit.hh / 2, 0); idAttr(gBox, 233 / 255);
   S.rest = []; for (let j = k0; j < nLine; j++) { const m = new THREE.Mesh(gBox, yellow); m.userData.shared = j > k0; m.castShadow = true; m.visible = false; slabG.add(m); S.rest.push({ m, j, line: S.line[j] }); }
-  S.gAll = clamp(Math.sqrt(0.85 * A / (unit.d * unit.w)), 1, 14); S.yHi = HLOD + Math.max(14 * SV, unit.hh * 0.35);
   // 時刻（見せ場の始まりからの秒）
   S.lineDt = Math.min(0.09, 1.1 / nLine); const lineAt = (j) => 0.3 + j * S.lineDt; S.lineAt = lineAt;
   let t = Math.max(1.8, lineAt(nLine - 1) + 0.5);
@@ -568,7 +586,7 @@ function buildSlab() {
     N.fly0 = N.cuts[N.cuts.length - 1] + (slow ? 0.35 : 0.2); N.fly1 = N.fly0 + (slow ? 0.75 : 0.45) + N.k * 0.04; N.st = N.fly1 + (slow ? 0.45 : 0.3); N.end = N.st + (slow ? 1.5 : 0.4); t = N.end; });
   S.rest0 = t + 0.2; const nR = S.rest.length, durR = nR > 1 ? clamp(0.35 + 0.22 * nR, 0.5, 4) : 0;
   S.rest.forEach((R, i) => { R.go = S.rest0 + durR * Math.pow(nR > 1 ? i / (nR - 1) : 0, 0.8) + (f && i === nR - 1 && nR > 1 ? 0.45 : 0); R.swap = R.go + 0.45; R.land = R.swap + 0.35; });   // 端数の 1 棟は、少し間をあけて
-  S.fracLand = f ? S.rest[nR - 1].land : null; S.cut = f ? S.fracLand + 1.0 : null;
+  S.fracLand = f ? S.rest[nR - 1].land : null; S.cut = f ? S.fracLand + 1.0 : null; S.empty = nR ? S.rest[nR - 1].swap : S.nat[k0 - 1].enter1;   // empty＝待っている棟がなくなる時（カメラを器へ戻す）
   const lastFull = f ? (nR > 1 ? S.rest[nR - 2].land : S.nat[k0 - 1].st) : (nR ? S.rest[nR - 1].land : S.nat[k0 - 1].st), slam = f ? S.cut + 0.35 : lastFull + 0.6;
   pile.T = { pop: 0.12, lidOut: 1.45, first: S.nat[0].st, fracLand: S.fracLand ?? Infinity, sq0: Infinity, sq1: Infinity, back: Infinity, cut: S.cut ?? Infinity, slam, look0: slam + 0.4, look1: slam + 1.35, res0: slam + 1.85, res1: slam + 2.75, band: slam + 2.15, ui: slam + 2.6, last5: lastFull };
   // 数え上げ（見出しの数・音）：器の中に板が 1 枚できるごとに 1。端数の 1 棟も、入った時は 1 と数え（8.90 なら 9）、切ってから 8.90
@@ -1014,7 +1032,8 @@ function furuShot(name) {
     case 'summit': return mk([HOME.x, topY - 24 * SV, HOME.z], 232, 31, portrait ? 190 : 262, 270, 2.5);
     case 'push': { const Pp = pile.push, x = pile.xyz[Pp.i * 3], y = pile.xyz[Pp.i * 3 + 1], z = pile.xyz[Pp.i * 3 + 2]; return mk0([x, y + unit.hh * 0.6, z], 228, 15, portrait ? 60 * SR : Math.max(80 * SR, unit.d * 7), portrait ? 110 * SV : 0); }   // 最後の 1 軒を押し込む所
     case 'cut': return mk0([fracG.position.x, topY - 5 * SV, fracG.position.z], 228, 21, portrait ? 62 * SR : Math.max(96 * SR, unit.d * 7), portrait ? 110 * SV : 0);
-    case 'slabWide': { const S = pile.slab, R = S ? S.lineR : RMAX * 1.5, hm = Math.max(unit.hh, HLOD); return mk0([HOME.x, hm * 0.3, HOME.z], 238, 38, R * 2.1, hm * 2.4); }   // 板にする時：器と、まわりで待っている列まで
+    case 'slabWide': case 'slabHome': { const S = pile.slab, hm = Math.max(unit.hh, HLOD); if (!S) return mk0([HOME.x, hm * 0.3, HOME.z], 238, 38, RMAX * 3.2, hm * 2.4);   // 板にする時：器と、待っている棟のかたまりまで（Home＝かたまりが空になってからの、器だけ）
+      const F = name === 'slabHome' ? S.home : S.wide, c = mk0([F.x, F.y, F.z], 238, 38, F.fw, F.fh), o = c.pos.clone().sub(c.tgt), dm = 720 * Math.max(1, SR, DH / 200); if (o.length() > dm) c.pos.copy(c.tgt).add(o.setLength(dm)); return c; }   // 遠くなりすぎると霧で消えるので上限
     case 'slab1': { const P = pile.slab?.nat[0]?.P ?? HOME; return mk([lerp(HOME.x, P.x, 0.45), Math.max(unit.hh, HLOD) * 0.35, lerp(HOME.z, P.z, 0.45)], 238, 36, portrait ? 230 : 300, 280, 2.4); }   // 板にする所：1 棟目と器の真ん中の間
     case 'summit2': return mk([HOME.x, topY - 20 * SV, HOME.z], 230, 28, portrait ? 175 : 236, 250, 2.3);
     case 'lookup': { const a = rad(portrait ? 248.6 : 251), r = RM + (portrait ? 215 : 172) * SR; return { pos: new THREE.Vector3(HOME.x + Math.sin(a) * r, 2.4, HOME.z - Math.cos(a) * r), tgt: new THREE.Vector3(HOME.x, (portrait ? 40 : 30) * SV, HOME.z) }; }
@@ -1023,7 +1042,7 @@ function furuShot(name) {
 }
 function furuPose() {
   const t = showing() ? ts() : -1, T = pile.T;
-  const S = pile.slab, KF = S ? [[-1e9, 'intro'], [0.15, 'intro'], [1.1, 'slabWide'], [S.mold1, 'slabWide'], [S.nat[0].hop + 0.3, 'slab1'], [S.nat[0].end, 'slab1'], [S.nat[0].end + 0.6, 'slabWide'], [T.slam + 0.3, 'slabWide'], [T.res1, 'result'], [1e9, 'result']] : [[-1e9, 'intro'], [0.15, 'intro'], [2.5, 'wide'], [Math.max(3, T.last5 - 0.6), 'wide2'], [T.last5 + 0.2, 'summit'],
+  const S = pile.slab, KF = S ? [[-1e9, 'intro'], [0.15, 'intro'], [1.1, 'slabWide'], [S.mold1, 'slabWide'], [S.nat[0].hop + 0.3, 'slab1'], [S.nat[0].end, 'slab1'], [S.nat[0].end + 0.6, 'slabWide'], [S.empty, 'slabWide'], [S.empty + 0.8, 'slabHome'], [T.slam + 0.3, 'slabHome'], [T.res1, 'result'], [1e9, 'result']] : [[-1e9, 'intro'], [0.15, 'intro'], [2.5, 'wide'], [Math.max(3, T.last5 - 0.6), 'wide2'], [T.last5 + 0.2, 'summit'],
     ...(pile.push ? [[pile.push.tL - 0.25, 'summit'], [pile.push.tL + 0.3, 'push'], [pile.push.tP + 0.2, 'push'], [T.slam + 0.35, 'summit2']] : T.noFrac ? [[T.slam + 0.05, 'summit'], [T.slam + 0.35, 'summit2']] : [[T.fracLand - 0.45, 'summit'], [T.sq0, 'cut'], [T.cut + 0.12, 'cut'], [T.slam + 0.3, 'summit2']]),
     [T.look0 + (OLDFURU ? 0 : 0.3), 'summit2'], ...(OLDFURU ? [[T.look1, 'lookup'], [T.res0, 'lookup']] : []), [T.res1, 'result'], [1e9, 'result']];   // 決まりのあとは、見上げる回り込みをせず、大きな数が見出しへ縮む間に結果の構図へ
   for (let j = 2; j < KF.length - 1; j++) KF[j][0] = Math.max(KF[j][0], KF[j - 1][0] + 0.05);   // 数が少ない時も、時刻が後戻りしないように
@@ -1067,7 +1086,7 @@ function updateCamera() {
   camera.position.copy(P.pos); camera.lookAt(P.tgt); camera.updateMatrixWorld(); lastPose.pos.copy(P.pos); lastPose.tgt.copy(P.tgt);
   const sx = atDome() ? HOME.x : camT.x, sz = atDome() ? HOME.z : camT.z;
   sun.target.position.set(sx, 0, sz); sun.position.copy(sun.target.position).addScaledVector(sunDir, 2000);
-  dome.position.set(pos.x, pos.y, pos.z); dome.rotation.set(0, 0, pos.tilt); maskU.uDome.value.set(pos.x, pos.z);
+  dome.position.set(pos.x, pos.y, pos.z); dome.rotation.set(0, 0, pos.tilt); maskU.uDome.value.set(pos.x, pos.z); dome.visible = !pickView();   /* 地図で選ぶだけの間は、ドームを出さない */
   const sq = landFlash > 0 ? 1 - 0.07 * Math.exp(-(1 - landFlash) * 9) * Math.cos((1 - landFlash) * 26) : 1; dome.scale.set(1 + (1 - sq) * 0.5, sq * (top === 'menseki' ? domeFlat : 1), 1 + (1 - sq) * 0.5);
   dome.updateMatrixWorld(true);
 }
@@ -1359,7 +1378,7 @@ const busy = () => (atDome() ? fs === 'ret' : os !== 'rest');
 function chipsOn() {   // 東京ドームの前では、いつも出す（動いている途中でも替えられる。替えると、はじめの場面からやり直す）。街では止まっている間だけ
   if (shotMode || !chipsSeen || busy()) return false;
   if (top === 'furu') return true; if (top === 'tsumu') return !!tm; if (top === 'menseki') return !!ms;
-  if (top === 'oku') return !counting; return !!nz && nz.st !== 'wrap' && !(nz.st === 'draw' && nz.pts.length > 0);
+  if (top === 'oku') return !counting && !pickView(); /* 地図で選ぶだけの間は出さない（やめるで戻る） */ return !!nz && nz.st !== 'wrap' && !(nz.st === 'draw' && nz.pts.length > 0);
 }
 const CHIP_H = 38;
 function drawChips(by, halo) {
@@ -1399,7 +1418,7 @@ function drawChipsNar() {
 // 狭い画面のタブ：帯のいちばん下の段に、幅いっぱいで等分（指で押しやすい高さ 42）
 function drawTabsNar() {
   if (shotMode) return; const gap = 5, sep = 8, n = TABS.length, w = (W - 28 - gap * (n - 1) - sep) / n, h = 42, y = L.yT; let x = 14;
-  for (const [id, label, qn] of TABS) { if (id === 'nazoru') x += sep; const on = top === id;
+  for (const [id, label, qn] of TABS) { if (id === 'nazoru') x += sep; const on = (pickView() ? pickRole.from : top) === id;   // 地図で選ぶだけの間は、来たタブのまま
     roundRect(x, y, w, h, 6); ui.fillStyle = on ? INK : WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'center'; ui.textBaseline = 'middle';
     ui.font = jp(9.5, 700); ui.fillStyle = on ? '#CFCBC0' : SUB; ui.fillText(qn, x + w / 2, y + 11.5); ui.font = jp(14); ui.fillStyle = on ? '#FFFFFF' : INK; ui.fillText(label, x + w / 2, y + 28, w - 6);
     hits.push({ id: 'tab_' + id, x, y, w, h }); x += w + gap; }
@@ -1467,16 +1486,21 @@ function applyU(U) {
 }
 function resetAll() { if (busy()) return; if (top === 'nazoru') nzLeave(); const a = setTarget(DOME_T); if (unit !== SAMPLE) setUnit(SAMPLE, atTown() ? 'furu' : top); else if (!a) return; restartScene(); }
 // 地図で選ぶ：札から地図（置くの街）へ行き、建物を押して「測る物にする／数える物にする」。東京ドームの前から来た時は、選んだらその場面へ戻って動き出す
-let pickRole = null;   // { role: 'T'|'U', from: 'furu'|'tsumu'|null, keepT, keepU }
+let pickRole = null;   // { role: 'T'|'U', from: 'furu'|'tsumu'|'menseki'|'nazoru'|null, keepT, keepU, nz }
+// 地図で選ぶだけの地図（12-01）：東京ドームの前・なぞるから来た時は、置くに替えない。ドームは置かず・数えず・最高も替えず、タブは来た所のまま。置くから来た時（from＝null）は今までどおり
+const pickView = () => top === 'oku' && !!pickRole?.from;
+const unplace = () => { setInside([], false); poked = []; setPokes([], 0, 0); counting = null; place = null; };   // 置いたドームの数を片づける
+const pickHome = () => { if (Wd !== city) { setWorld(city); farVeil = 1; } pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; pos.tilt = 0; };   // 地図を見ただけ（ドームは置いていない）なので、東京ドームの前へは飛ばずに戻る
 function goPick(role) {
-  if (busy()) return; const r = { role, from: atDome() ? top : null, keepT: null, keepU: null, t0: clock };
+  if (busy()) return; const r = { role, from: atDome() || top === 'nazoru' ? top : null, keepT: null, keepU: null, t0: clock };
+  pickRole = r; picked = null; notice = null;   // enterOku より先に（ドームを置かずに地図だけ出すのに使う）
   if (atDome()) { if (TG.only) { r.keepT = TG; setTarget(TG.prev ?? DOME_T); } if (unit.only) { r.keepU = unit; setUnit(SAMPLE, 'furu'); } enterOku(true); }   // 選びに行く時は、吊る・運ぶを飛ばしてすぐ地図へ。塔・数える物の東京ドームは街に置けないので、戻る時に戻す
-  else if (top === 'nazoru') nzLeave();
-  pickRole = r; picked = null; notice = null;
+  else if (top === 'nazoru') { r.nz = nz; nzLeave(); unplace(); }   // なぞるから：置いてあるドームと数は片づけて、地図だけに（戻る時に置き直す）
 }
-function pickBack(r, u = null) {   // 東京ドームの前へ戻る（u＝新しい数える物）。戻れなければ false
+function pickBack(r, u = null) {   // 来た場面へ戻る（u＝新しい数える物）。戻れなければ false
   if (!r?.from) return false; if (r.keepT && r.role !== 'T') setTarget(r.keepT);
-  return enterFuru(u ?? (r.role !== 'U' ? r.keepU : null), GO, r.from);
+  if (r.from === 'nazoru') { land(false, true); if (r.role || !r.nz) enterNazoru(); else { top = 'nazoru'; nz = r.nz; } return true; }   // なぞる：ドームを元の所に置き直して戻る（やめた時は、なぞりかけのまま）
+  pickHome(); return enterFuru(u ?? (r.role !== 'U' ? r.keepU : null), GO, r.from);
 }
 // おすすめの比べ：測る物・数える物・タブを替えて、そのまま動き出す
 async function runPreset(i) {
@@ -1738,7 +1762,7 @@ function drawUI() {
     // 駅の印と名前（自前で描く。建物に隠れない）
     for (const s of Wd.stations) { const p = S3(s.x, 0.5, s.z); if (p.y > by - 6 || p.y < 90) continue; ui.beginPath(); ui.arc(p.x, p.y, 6.5, 0, 7); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 3; ui.strokeStyle = INK; ui.stroke(); ui.beginPath(); ui.arc(p.x, p.y, 2.2, 0, 7); ui.fillStyle = INK; ui.fill(); rich([{ t: s.name, font: jp(13, 900) }], p.x, p.y - 12, 'center', '#FFFFFF', 0.42); }
     // 置いた跡：点線の輪と数
-    for (const tr of traces) {
+    for (const tr of pickView() ? [] : traces) {   // 地図で選ぶだけの間は出さない
       if (os === 'rest' && place && Math.hypot(tr.x - pos.x, tr.z - pos.z) < 30) continue;   // 今ドームが置いてある所の跡は出さない（数が重なる）
       ringPath(tr.x, tr.z); ui.setLineDash([7, 6]); ui.lineWidth = 2.2; ui.strokeStyle = INK; ui.stroke(); ui.setLineDash([]);
       const p = S3(tr.x, 0.6, tr.z);
@@ -1798,7 +1822,7 @@ function drawUI() {
   // 下の帯（紙の色はここだけ全面）：切り替え・駅・ものさし
   ui.fillStyle = PAPER; ui.fillRect(0, by, W, L.bandH); ui.fillStyle = INK; ui.fillRect(0, by - 1, W, 2);
   let x = 14;
-  if (L.nar) drawTabsNar(); else for (const [id, label, qn] of shotMode ? [] : TABS) { if (id === 'nazoru') x += 10; /* 東京ドームの前の 3 つ｜街の 2 つ */ ui.font = jp(9.5, 700); const wq = ui.measureText(qn).width; ui.font = jp(14); const w = Math.max(wq, ui.measureText(label).width) + 22, on = top === id;   // タブが 5 つになったので、量の名前を上・動詞を下の 2 段にして幅を詰める
+  if (L.nar) drawTabsNar(); else for (const [id, label, qn] of shotMode ? [] : TABS) { if (id === 'nazoru') x += 10; /* 東京ドームの前の 3 つ｜街の 2 つ */ ui.font = jp(9.5, 700); const wq = ui.measureText(qn).width; ui.font = jp(14); const w = Math.max(wq, ui.measureText(label).width) + 22, on = (pickView() ? pickRole.from : top) === id;   // タブが 5 つになったので、量の名前を上・動詞を下の 2 段にして幅を詰める
     roundRect(x, by + 5, w, 37, 6); ui.fillStyle = on ? INK : hov(x, by + 5, w, 37) ? HOVER : WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'center'; ui.textBaseline = 'middle';
     ui.font = jp(9.5, 700); ui.fillStyle = on ? '#CFCBC0' : SUB; ui.fillText(qn, x + w / 2, by + 14.5); ui.font = jp(14); ui.fillStyle = on ? '#FFFFFF' : INK; ui.fillText(label, x + w / 2, by + 30); hits.push({ id: 'tab_' + id, x, y: by + 5, w, h: 37 }); x += w + 5; }
   x += 14; const gx0 = L.nar ? 14 : x, gx1 = L.mx - 14, rowBy = L.nar ? L.yM - 6 : by;   // rowBy：その場面の操作を描く段の上の端（狭い画面は帯の 2 段目）
@@ -1808,7 +1832,7 @@ function drawUI() {
     else { let xx = gx0; 
       const fm = furu && !sh ? fitMsg(unit) : null; rich([{ t: furu ? (sh ? '' : fm ?? 'メジャーくんのテープを、' + tShort() + 'まで引っぱる') : top === 'menseki' ? uName() + 'を、' + tShort() + 'の足元に敷く' : uName() + 'を、' + tShort() + 'の高さまで積む', font: jp(12, 700), fill: fm ? INK : SUB }], xx, rowBy + 29, 'left', null); }
   } else if (top === 'nazoru') { drawNazoruBand(gx0, rowBy); }
-  else {
+  else if (!pickView()) {   // 地図で選ぶだけの間は、駅（ドームを運ぶ）と最高を出さない
     x = drawStationRow(gx0, rowBy);
     if (!L.nar && best > 0 && x + 190 < L.mx - 10) rich([{ t: 'これまでの最高 ', font: jp(12, 700), fill: SUB }, { t: fmt(best), font: num(24) }, { t: ' 棟', font: jp(12, 700) }], x + 14, by + 31, 'left', null);   // メジャー君に隠れないよう、駅のボタンの続きに
   }
@@ -1901,7 +1925,7 @@ function drawUI() {
   else if (resultText()) { const yb = W < 1180 ? L.headY + hp * 2.2 : 16, x0 = W - 204; /* どのタブでも右上（前は、積むだけ左上だった） */ button('copy', '文をコピー', x0, yb, 28, false, null, 12, 12); if (TG.label && !(top === 'nazoru' && nz?.st === 'len')) button('save', '絵を保存', x0 + 104, yb, 28, false, null, 12, 12); }
   // 街の向きを戻す・タブの一言
   let tly = L.nar ? 10 : 16;
-  if (atTown() && (orbMoved() || panTo) && !orb.to && !shotMode) button('orbReset', panTo ? 'ドームの所へ戻る' : '向きを戻す', 14, tly, 28, false, null, 12, 12);
+  if (atTown() && (orbMoved() || panTo) && !orb.to && !shotMode) button('orbReset', panTo ? (pickView() ? 'はじめの所へ戻る' : 'ドームの所へ戻る') : '向きを戻す', 14, tly, 28, false, null, 12, 12);
   { const q = mjs.ptr && clock - mjs.ptrT < 8 ? hits.find((o) => o.tip && mjs.ptr.x > o.x && mjs.ptr.x < o.x + o.w && mjs.ptr.y > o.y && mjs.ptr.y < o.y + o.h) : null;
     if (q && !shotMode) { ui.font = jp(12, 700); const w = ui.measureText(q.tip).width + 18; roundRect(q.x, q.y - 34, w, 26, 4); ui.fillStyle = INK; ui.fill(); ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.fillStyle = TAPE; ui.fillText(q.tip, q.x + 9, q.y - 20.5); } }
   // 見せ場の途中：結果まで飛ばす（長い見せ場でも、自分で止められる）
@@ -1975,7 +1999,7 @@ function startShow() {
 function homeIntro(short, autoAt) { rideK = null; mjHome(); mjs.line = null; solidK = 1; if (pile?.slab) { const S = pile.slab; S.gapS = undefined; if (S.mold) { slabG.remove(S.mold); S.mold.geometry.dispose(); S.mold.material.dispose(); S.mold = null; } } fs = 'home'; measured = false; intro = short ? { t0: clock, m0: 0.5, m1: 0.95, m2: 1.5, hint0: 1.9, hint1: 1.9 + 3.5, auto: autoAt ?? 8, first: false } : { t0: clock, m0: 2.3, m1: 2.75, m2: 3.4, hint0: 4.2, hint1: 7.7, auto: 8.0, first: true }; lastInput = clock; poseLid(0); fracG.visible = false; pile.im.instanceMatrix.array.fill(0); pile.im.instanceMatrix.needsUpdate = true; settled = 0; houseTs = -1; hero.visible = true; pull = retract = autoShoot = null; toast = null; }
 // 置く → 降る：東京ドームを本物の場所へ戻して、（選んだ物で）降らせる
 function enterFuru(u, autoAt, mode = 'furu') {   // mode＝'furu'（降らせる）か 'tsumu'（積む）。どちらも東京ドームの前
-  if (wm) { wm = null; mjHome(); }
+  if (wm) { wm = null; mjHome(); } pickRole = null;   // 地図で選んでいた時も、ここで終わり
   if (u && u !== unit) setUnit(u, mode); else buildHero(mode);
   if (!TG.dome) farVeil = 1;   // ほかの物を測る時の舞台は、紙の上（まわりの街は出さない）
   if (atTown() && Wd.kind === 'town') lastPlace = { st: Wd.st }; else if (atTown() && os === 'rest' && place) lastPlace = { x: pos.x, z: pos.z, name: place.station };
@@ -1991,7 +2015,9 @@ function enterOku(direct = false) {
     let q = null; if (lastPlace?.st) { const w = towns.get(townKey(lastPlace.st)); if (w) { setWorld(w); q = { x: 0, z: 0 }; } }
     if (!q) q = lastPlace && lastPlace.x != null ? { x: lastPlace.x, z: lastPlace.z } : stations[0];
     clearT0 = null; pile.im.visible = false; fracG.visible = false; poseLid(0); hero.visible = false; farVeil = 1; blend = null; mapK = 1;
-    pos.x = q.x; pos.z = q.z; pos.y = 0; pos.tilt = 0; solidK = 0; camT.set(q.x, 0, q.z); camW = 500 * SO; land(false, true); if (!firstDone) firstDone = clock; ensureTiles(Wd, q.x, q.z, 540, 18); SND.whoosh(0.4, true); return;
+    pos.x = q.x; pos.z = q.z; pos.y = 0; pos.tilt = 0; solidK = 0; camT.set(q.x, 0, q.z); camW = 500 * (pickRole?.from ? 1 : SO);
+    if (pickRole?.from) { os = 'rest'; panTo = null; unplace(); mjHome(); } else { land(false, true); if (!firstDone) firstDone = clock; }   // 地図で選ぶだけの時は、ドームを置かない（数えない・最高も替えない）
+    ensureTiles(Wd, q.x, q.z, 540, 18); SND.whoosh(0.4, true); return;
   }
   os = 'prep'; prepT0 = clock; startBlend(1.7); camT.set(HOME.x, 0, HOME.z); camW = 560 * SO;
   clearT0 = fs === 'show' || fs === 'result' ? clock : null; SND.whoosh(0.5, true);
@@ -2152,7 +2178,7 @@ function step(dt) {
     if ((os === 'drag' || os === 'drop') && ACT && mjv) carryRide(); else if (os === 'drag' || os === 'drop') { const hk = S3(pos.x, pos.y + TOPH() + 3, pos.z); Object.assign(tape, { on: true, ex: hk.x, ey: hk.y }); }
     if (os !== 'rest' || top !== 'oku') panTo = null;   // ドームが動く・場面が替わる時は、ドームの所を見るのに戻す
     if (os !== 'drag' && os !== 'drop') { const k = 1 - Math.exp(-dt * (panTo ? 14 : os === 'move' ? 4.2 : 2.2)), wrap = top === 'nazoru' && nz && (nz.st === 'wrap' || nz.st === 'result'), g = top === 'nazoru' && (nz?.st === 'draw' || nz?.st === 'len') && nz.cam ? nz.cam : wrap ? { x: pos.x + Math.sin(rad(orb.az)) * 36 * SO, z: pos.z - Math.cos(rad(orb.az)) * 36 * SO } : panTo ?? pos; camT.x = lerp(camT.x, g.x, k); camT.z = lerp(camT.z, g.z, k); }   // なぞっている間は、最後に打った点の方へ寄る
-    camW = lerp(camW, (camWOver ?? (os === 'move' || os === 'prep' || (os === 'far' && far.t1 == null) ? 640 : top === 'nazoru' && nz && (nz.st === 'wrap' || nz.st === 'result') ? 580 : 500) * SO) * orb.zoom, 1 - Math.exp(-dt * (clock - zoomT < 0.8 ? 10 : 1.8)));   // 輪で寄る時は、すぐ効かせる
+    camW = lerp(camW, (camWOver ?? (os === 'move' || os === 'prep' || (os === 'far' && far.t1 == null) ? 640 : top === 'nazoru' && nz && (nz.st === 'wrap' || nz.st === 'result') ? 580 : 500) * (pickView() ? 1 : SO)) * orb.zoom, 1 - Math.exp(-dt * (clock - zoomT < 0.8 ? 10 : 1.8)));   // 輪で寄る時は、すぐ効かせる。地図で選ぶだけの間は、測る物の大きさによらず街の広さで
     if (orb.to) { const k = 1 - Math.exp(-dt * 7); orb.az = lerp(orb.az, 180, k); orb.el = lerp(orb.el, 50, k); orb.zoom = lerp(orb.zoom, 1, k); if (!orbMoved()) { orb.az = 180; orb.el = 50; orb.zoom = 1; orb.to = null; } }
     ensureTiles(Wd, camT.x, camT.z, 540, 18, 12);
     { const pi = os === 'rest' && picked ? picked.i : -1; if (pi !== pickSet) setPick(pi); }
@@ -2194,7 +2220,7 @@ function render() {
   renderer.setRenderTarget(null); renderer.render(quadScene, quadCam);
   drawUI();
   // 本物の入力欄を、描いた欄の上に重ねる（置くの時だけ）
-  const showQ = (top === 'oku' || top === 'nazoru') && L.q; qEl.style.display = showQ ? 'block' : 'none';
+  const showQ = (top === 'oku' || top === 'nazoru') && !pickView() && L.q; qEl.style.display = showQ ? 'block' : 'none';
   if (showQ) { const r = uic.getBoundingClientRect(), k = r.width / W; Object.assign(qEl.style, { left: r.left + (L.q.x + 2) * k + 'px', top: r.top + (L.q.y + 2) * k + 'px', width: (L.q.w - 4) * k + 'px', height: (L.q.h - 4) * k + 'px', fontSize: 13 * k + 'px' }); }
 }
 
@@ -2245,7 +2271,9 @@ function act(h) {
   if (h.id === 'actT') { ACT = !ACT; if (mjs.out && top !== 'nazoru') mjHome(); mjs.view = null; toast = { t0: clock, text: 'メジャー君の動き：' + (ACT ? '新しい動き' : '今までの動き') }; return; }
   if (h.id === 'chip') { menu = { kind: h.data, t0: clock }; return; } if (h.id === 'info') { menu = { kind: 'I', t0: clock }; return; }
   if (h.id === 'mT') return applyT(h.data); if (h.id === 'mU') return applyU(h.data); if (h.id === 'mTower') return void chooseTower(h.data); if (h.id === 'mReset') return resetAll(); if (h.id === 'mPick') return goPick(h.data);
-  if (h.id.startsWith('tab_')) pickRole = null;
+  if (h.id.startsWith('tab_')) { const r = pickRole; pickRole = null;
+    if (r?.from) { if (h.id === 'tab_' + r.from) { r.role = null; pickBack(r); return; }   // 地図で選ぶだけの間に、来たタブを押した：やめると同じ
+      if (h.id === 'tab_oku' || h.id === 'tab_nazoru') { land(false, true); if (!firstDone) firstDone = clock; } else pickHome(); } }   // ほかのタブ：置く・なぞるは見ている所にドームを置いてから、東京ドームの前へは飛ばずに
   if (h.id === 'pickCancel') { const r = pickRole; pickRole = null; picked = null; if (r) r.role = null; pickBack(r); return; }   // やめる：来た場面へ、前の物のまま戻る
   if (h.id === 'pickU') { if (top !== 'oku' || os !== 'rest') return; const r = pickRole, u = picked?.u ?? unitFromBuilding(h.data); pickRole = null; if (!(r?.from ? pickBack(r, u) : enterFuru(u, GO))) pickRole = r; return; } if (h.id === 'mPreset') return void runPreset(h.data);
   if (TG.only === 'tsumu' && (h.id === 'toOku' || (h.id.startsWith('tab_') && h.id !== 'tab_tsumu'))) { if (fs === 'ret') return; setTarget(TG.prev ?? DOME_T); toast = { t0: clock, text: '塔は高さで比べます。測る物を' + tShort() + 'に戻した' }; }
@@ -2295,7 +2323,7 @@ uic.addEventListener('pointerdown', (e) => {
   if (top === 'oku' && os === 'rest' && inMascot(p)) { if (!startWidth()) { if (!wm) mjDo('fidget', { keepTape: true }); } SND.click(3); down = null; return; }   // 押すと、ドームの幅を測りに行く
   if (top === 'nazoru' && nzDown(p, e)) return;
   if (top === 'furu' && fs === 'home' && !autoShoot && inMascot(p)) { pull = { x: p.x, y: p.y, over: false, u: 0 }; retract = null; measured = true; kick = 0.6; uic.setPointerCapture?.(e.pointerId); }
-  else if (top === 'oku' && os === 'rest' && p.y < L.by && hitDome(p.x, p.y)) { const g = groundAt(p.x, p.y); drag = { ox: pos.x - g.x, oz: pos.z - g.z, started: false }; uic.setPointerCapture?.(e.pointerId); }
+  else if (top === 'oku' && os === 'rest' && !pickView() && p.y < L.by && hitDome(p.x, p.y)) { const g = groundAt(p.x, p.y); drag = { ox: pos.x - g.x, oz: pos.z - g.z, started: false }; uic.setPointerCapture?.(e.pointerId); }
   else if (atTown() && os === 'rest' && p.y < L.by) { orbit = { rot: top !== 'oku', az: orb.az, el: orb.el, g0: groundAt(p.x, p.y), started: false }; orb.to = null; uic.setPointerCapture?.(e.pointerId); }   // 何もない所を引くと、地図が動く（なぞるでは、今までどおり回る）
 });
 uic.addEventListener('contextmenu', (e) => e.preventDefault());   // 右ボタンは、回すのに使う
@@ -2563,7 +2591,7 @@ window.__proto = {
   far: () => (far ? { loaded: far.loaded, res: far.res ? far.res.status : null, t1: far.t1, km: far.km } : null), world: () => ({ key: Wd.key, kind: Wd.kind, n: Wd.n, label: Wd.label, stats: Wd.stats ?? null, traces: traces.length, towns: towns.size }), notice: () => notice,
   pick(i) { picked = { i, t0: clock - 1 }; }, cancel(reason = 'cancel') { if (os === 'far' && far?.ac && !far.res) { far.ac.abort(reason); return true; } return false; }, zoom(w) { camWOver = w; if (w) camW = w; },
   table: () => (Wd !== city ? [] : stations).map((s) => { const l = insideAt(s.x, s.z); return { name: s.name, n: l.length, poke: pokedOf(l, s.x, s.z).length, over: l.filter((i) => bh[i] > DH).length }; }),
-  cam: () => ({ p: camera.position.toArray().map((v) => +v.toFixed(1)), near: camera.near, far: camera.far, lineR: pile.slab?.lineR, rows: pile.slab?.rows, line0: pile.slab?.line[0] }),   // 確かめ用
+  cam: () => ({ p: camera.position.toArray().map((v) => +v.toFixed(1)), near: camera.near, far: camera.far, wide: pile.slab?.wide, grid: pile.slab && [pile.slab.rows, pile.slab.cols, pile.slab.side], line: pile.slab?.line }),   // 確かめ用
   slab: () => { const S = pile.slab; return S && { k0: S.k0, ts: +S.ts.toFixed(3), f: +S.f.toFixed(3), n: pile.n, T: Object.fromEntries(Object.entries(pile.T).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(2) : v])), nat: S.nat.map((N) => ({ k: N.k, enter: +N.enter0.toFixed(2), hop: +N.hop.toFixed(2), st: +N.st.toFixed(2), end: +N.end.toFixed(2) })), rest0: S.rest0, rest: S.rest.map((R) => +R.land.toFixed(2)), nLine: S.nLine, cut: S.cut }; },   // 板にして積む時の中身（確かめ用）
   info: () => ({ W, H, PR, top, fs, os, clock, ts: ts(), unit: { ...unit, ring: unit.ring ? unit.ring.length : null }, RATIO, NW, FRAC, pile: { n: pile.n, q: +pile.q.toFixed(3), c: +pile.c.toFixed(3), cols: pile.cols, want: +pile.want.toFixed(1), layers: pile.layers, topY: +pile.topY.toFixed(1), T: pile.T }, ROOF_P, WALLH, DH, RM: +RM.toFixed(1), PERIM: +PERIM.toFixed(1), shown, inside: inside.length, poked: poked.length, best, traces: traces.length, pending, tiles: Wd.tiles.size, mapK, solidK, pos: { ...pos }, layout: L }),
   S3, get bx() { return Wd.bx; }, get bz() { return Wd.bz; }, get bh() { return Wd.bh; }, get recs() { return Wd.recs; }, B, hits, get camera() { return camera; },
