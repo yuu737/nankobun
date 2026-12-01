@@ -2,21 +2,19 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<!-- maximum-scale=1：iPhone で入力欄を押した時に、ページごと拡大されるのを止める（寄る・引くは 2 本指で街だけが動く）。viewport-fit=cover は外した：iPhone の横向きで、札やタブが切り欠きの下に入らないように -->
 <title>それって身近なもの何個分？</title>
 <!-- まとめた版（app.js）。前の 2 本は alpha.html（降る・線画の街）と oku.html（置く）に残してある -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap">
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#F3EFE6; }
-  body { font-family:"Zen Kaku Gothic New","Yu Gothic UI","Hiragino Sans",system-ui,sans-serif; -webkit-user-select:none; user-select:none; }
+  body { font-family:"Zen Kaku Gothic New","Yu Gothic UI","Hiragino Sans",system-ui,sans-serif; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   #stage { position:fixed; left:0; top:0; width:100%; height:100%; }
-  canvas { position:absolute; left:0; top:0; width:100%; height:100%; display:block; touch-action:none; }
+  canvas { position:absolute; left:0; top:0; width:100%; height:100%; display:block; touch-action:none; -webkit-tap-highlight-color:transparent; }
   #q { position:fixed; display:none; z-index:5; box-sizing:border-box; border:0; outline:0; background:#fff; color:#16181B; font:700 13px "Zen Kaku Gothic New","Yu Gothic UI",sans-serif; padding:0 7px; border-radius:4px; }
   #q::placeholder { color:#A7A39A; }
-  #pc { position:fixed; left:10px; right:10px; top:10px; z-index:8; display:none; background:#16181B; color:#F3EFE6; font:700 13px "Zen Kaku Gothic New",sans-serif; padding:10px 12px; border-radius:6px; line-height:1.5; }
-  #pc a { color:#F1C232; }
-  #pc button { float:right; background:none; border:0; color:#F3EFE6; font:700 16px sans-serif; }
   #err { position:fixed; left:12px; top:12px; right:12px; color:#C8372B; font-size:13px; white-space:pre-wrap; z-index:9; }
 </style>
 <script type="importmap">
@@ -26,8 +24,8 @@
 <body>
 <div id="stage"><canvas id="gl"></canvas><canvas id="ui"></canvas></div>
 <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="駅・住所・地名（全国）" aria-label="駅・住所・地名">
-<div id="pc"><button onclick="this.parentNode.remove()" aria-label="閉じる">×</button>PC のブラウザ向けに作っています。スマホでは <a href="./v1/">前の版</a> が見やすいです。</div>
-<script>if (Math.min(innerWidth, innerHeight) < 700 && matchMedia('(pointer: coarse)').matches) document.getElementById('pc').style.display = 'block';</script>
+<script>if (matchMedia('(pointer: coarse)').matches) document.addEventListener('gesturestart', (e) => e.preventDefault());   // iPhone：2 本指でページごと拡大しない（街の寄る・引くに使う）。PC（Mac のトラックパッド）は今までどおり</script>
+<div id="sa" style="position:fixed;left:0;bottom:0;width:0;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none"></div>
 <div id="err"></div>
 <script type="module" src="./app.js"></script>
 </body>

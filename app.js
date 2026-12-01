@@ -38,7 +38,7 @@ const glc = document.getElementById('gl'), uic = document.getElementById('ui'), 
 const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: false, powerPreference: 'high-performance' });
 renderer.autoClear = false;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
-const LITE = matchMedia('(pointer: coarse)').matches;
+const LITE = matchMedia('(pointer: coarse)').matches || QS.has('touch');   // ?touch：指の端末として扱う（確かめ用。横向きのスマホを PC の画面で見る時）
 const scene = new THREE.Scene();
 const cPaper = new THREE.Color(PAPER), cSky = new THREE.Color(SKY), cBg = new THREE.Color(PAPER);
 scene.fog = new THREE.Fog(PAPER, 620, 1700);
@@ -937,8 +937,7 @@ function drawSkHead(hp) {
   else { const done = skDone(t), txt = done ? sk.n.toFixed(2) : String(sk.big ?? sk.full1);
     rich([{ t: P.p.short + 'の敷地は、' + tName() + ' ', font: jp(hp) }, { t: txt, font: num(px), fill: RED, dy: 2 }, { t: done ? ' 個分。' : ' 個', font: jp(hp) }], W / 2, L.headY + 4, 'center', '#FFFFFF'); }
   const fpx = clamp(hp * 0.56, 11.5, 15), parts = [{ t: '敷地 ' + fmt(Math.round(P.area)) + ' m²（PLATEAU の土地利用モデル）÷ ' + tName() + 'の足元 ' + fmt(Math.round(DOME_T.area)) + ' m²', font: jp(fpx, 700) }];
-  let w = 0; for (const q of parts) { ui.font = q.font; w += ui.measureText(q.t).width; } const yy = L.headY + hp * 0.62;
-  roundRect(W / 2 - w / 2 - 12, yy, w + 24, fpx + 13, 4); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill(); ui.lineWidth = 1.5; ui.strokeStyle = INK; ui.stroke(); rich(parts, W / 2 - w / 2, yy + fpx + 4.5, 'left', null);
+  L.infoB = L.headY + hp * 0.62 + infoBox(parts, L.headY + hp * 0.62, fpx);
 }
 function drawSkTags(hp) {   // 型のテープ・合わない所の札・切れ目・色の見本・端数の札
   const t = clock - sk.t0, T = sk.T, fpx = clamp(hp * 0.56, 11.5, 15);
@@ -957,14 +956,21 @@ function drawSkTags(hp) {   // 型のテープ・合わない所の札・切れ�
   // 色の見本（見出しの下）。入った分だけ
   const items = []; if (sk.full1 && t >= T.one) items.push(['#F1C232', '1 個目（そのまま入る）']);
   for (const r of sk.regs) { const Dp = sk.drops.find((d) => d.r === r); if (Dp && t >= Dp.st) items.push([r.part ? '#FBE9A9' : r.no % 2 ? '#F1C232' : '#E2A61C', r.part ? r.frac.toFixed(2) + ' 個（はみ出た分は切った）' : r.no + ' 個目（形を変えて敷地に）']); }
-  if (items.length) { ui.font = jp(fpx, 700); let w = 0; for (const [, s] of items) w += fpx * 1.3 + ui.measureText(s).width + fpx * 1.2; w -= fpx * 1.2;
+  if (items.length && L.cmp) {   // 狭い画面：入る分ずつ行に分ける
+    ui.font = jp(fpx, 700); const iw = ([, s]) => fpx * 1.3 + ui.measureText(s).width, rows = [[]]; let rw = 0;
+    for (const it of items) { const w1 = iw(it); if (rows.at(-1).length && rw + fpx * 1.2 + w1 > W - 40) { rows.push([]); rw = 0; } rw += (rows.at(-1).length ? fpx * 1.2 : 0) + w1; rows.at(-1).push(it); }
+    let yy = (L.infoB ?? L.headY + hp * 0.62 + fpx + 13) + 9;
+    for (const row of rows) { ui.font = jp(fpx, 700); const w = row.reduce((a, it, k) => a + iw(it) + (k ? fpx * 1.2 : 0), 0); let x = W / 2 - w / 2; roundRect(x - 12, yy, w + 24, fpx + 13, 4); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill();
+      for (const [c, s2] of row) { ui.fillStyle = c; ui.fillRect(x, yy + 6, fpx, fpx); ui.lineWidth = 1; ui.strokeStyle = INK; ui.strokeRect(x, yy + 6, fpx, fpx); x += fpx * 1.3; rich([{ t: s2, font: jp(fpx, 700) }], x, yy + fpx + 4.5, 'left', null); ui.font = jp(fpx, 700); x += ui.measureText(s2).width + fpx * 1.2; }
+      yy += fpx + 17; } }
+  else if (items.length) { ui.font = jp(fpx, 700); let w = 0; for (const [, s] of items) w += fpx * 1.3 + ui.measureText(s).width + fpx * 1.2; w -= fpx * 1.2;
     const yy = L.headY + hp * 0.62 + fpx + 22; let x = W / 2 - w / 2; roundRect(x - 12, yy, w + 24, fpx + 13, 4); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill();
     for (const [c, s] of items) { ui.fillStyle = c; ui.fillRect(x, yy + 6, fpx, fpx); ui.lineWidth = 1; ui.strokeStyle = INK; ui.strokeRect(x, yy + 6, fpx, fpx); x += fpx * 1.3; rich([{ t: s, font: jp(fpx, 700) }], x, yy + fpx + 4.5, 'left', null); ui.font = jp(fpx, 700); x += ui.measureText(s).width + fpx * 1.2; } }
   const DL = sk.drops.at(-1); if (DL?.cut != null && t >= DL.cut + 0.2) tag(DL.r.frac.toFixed(2) + ' 個', DL.r.c[0], DL.r.c[1], true);
 }
 function drawParcelCard(by) {   // 敷地の札：広さと「東京ドームを敷く」
   const Pc = Wd.parcels[0], p = S3(Pc.cen[0], 3, Pc.cen[1]), title = Pc.p.name + 'の敷地', cw = 330, ch = 100;
-  const cx = clamp(p.x - cw / 2, 8, W - cw - 8), cy = clamp(p.y - 150, 74, by - ch - (chipsOn() ? 80 : 10));
+  const cx = clamp(p.x - cw / 2, 8, W - cw - 8), cy = clamp(p.y - 150, L.nar ? L.headY + L.headPx * 3 : 74, by - ch - (chipsOn() && !L.nar ? 80 : 10));
   roundRect(cx, cy, cw, ch, 4); ui.fillStyle = WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = RED; ui.stroke();
   rich([{ t: title, font: jp(14, 900) }], cx + 14, cy + 25, 'left', null);
   rich([{ t: '広さ ', font: jp(11.5, 700), fill: SUB }, { t: fmt(Math.round(Pc.area)), font: num(17) }, { t: ' m²', font: num(12, 600) }, { t: '　PLATEAU の土地利用モデル', font: jp(11.5, 700), fill: SUB }], cx + 14, cy + 49, 'left', null);
@@ -1077,14 +1083,17 @@ function hitBuilding(sx, sy) { setRay(sx, sy); const h = ray.intersectObject(Wd.
 
 // ====== 7. 画面の割り付け・字・帯・テープ・メジャーくん ======
 const L = {};
-const cornerX = () => W - L.mh * 1.3 * 0.86 - 26;   // 右下の角へ跳び下りた時（1.3 倍）のメジャー君の左の端
+const cornerX = () => (L.nar ? L.mx : W - L.mh * 1.3 * 0.86 - 26);   // 右下の角へ跳び下りた時（1.3 倍）のメジャー君の左の端
 // メジャー君（3 枚目の絵を部品に切った物。描き方は mejaa3.js、動きは mejaa3_actions.js、見本は mejaa.html）
 const mj = await loadMejaa('./assets/v3/'); mj.lid = 'silver';
 const mjv = await loadViews('./assets/v4/').catch(() => null);   // 斜め・横・後ろの絵（無ければ、新しい動きのうち向きを替える物は使わない）
 function layout() {
-  L.portrait = H > W * 1.15; L.bandH = 62; L.by = H - L.bandH; L.headY = 58; L.headPx = clamp(W / 44, 19, 29);
+  L.portrait = H > W * 1.15; L.nar = W < 600; L.short = !L.nar && LITE && H < 520; L.cmp = L.nar || L.short;   /* short＝指の端末の横向き（高さが低い）。cmp＝字を縮める・折り返す画面 */ // 狭い画面（スマホの縦）：下の帯を 3 段（札・その場面の操作・タブ）にする。PC と幅のある横向きは今までどおり
+  { const cs = document.getElementById('sa') && getComputedStyle(document.getElementById('sa')); L.sb = L.nar && cs ? parseFloat(cs.paddingBottom) || 0 : 0; }   // iPhone の下の余白
+  L.bandH = L.nar ? 150 + L.sb : 62; L.by = H - L.bandH; L.headY = L.nar ? 76 : 58; L.headPx = clamp(W / 44, 19, 29);
+  if (L.nar) { L.yC = L.by + 7; L.yM = L.yC + 44; L.yT = L.yM + 40; L.yCr = L.yT + 42 + 14; }   // 札の段・操作の段・タブの段・出典の行
   // 下の帯の縁に立つ（足が帯の上の線）。ふだんは帯に沈んで、上半分（金具とレンズ）だけ覗く。絵は左右を返す（テープの出口が街の側）
-  L.mh = clamp(H * 0.2, 112, 168); L.mhW = clamp(H * 0.118, 68, 92); L.mw = L.mh * 0.86; L.mcx = W - L.mw / 2 - 26; L.mx = L.mcx - L.mw / 2; L.mfy = L.by + 4; L.peekDy = L.mh * 0.5;
+  L.mh = L.nar ? clamp(W * 0.3, 96, 124) : L.short ? clamp(H * 0.27, 80, 112) : clamp(H * 0.2, 112, 168); L.mhW = L.nar ? clamp(W * 0.2, 60, 84) : L.short ? clamp(H * 0.2, 56, 80) : clamp(H * 0.118, 68, 92); /* 狭い画面では幅で決める（高さで決めると、幅の 4 割を覆う） */ L.mw = L.mh * 0.86; L.mcx = W - L.mw / 2 - 26; L.mx = L.mcx - L.mw / 2; L.mfy = L.by + 4; L.peekDy = L.mh * 0.5;
   L.tail ??= { x: L.mx, y: L.by - L.mh * 0.15 }; L.tailW ??= 10;
 }
 
@@ -1147,7 +1156,7 @@ function mjStep(dt) {
   else { if (mjs.rulerOn && mjs.rulerK > 0.2) mjDo('reel', { from: 0.3, dur: 0.6 }); mjs.rulerK = Math.max(0, mjs.rulerK - dt / 0.35); }
   mjs.rulerOn = rOn;
   // テープを出す前に、帯の縁から右下の角へ跳び下りて前へ出る（大きくなる）。テープをしまうと縁へ跳び上がって戻る
-  { const want = (top === 'furu' && (fs === 'show' || fs === 'result') && ts() >= pile.T.band - 0.45) || mjs.rulerK > 0.02, d0 = mjs.down;
+  { const want = !L.nar && ((top === 'furu' && (fs === 'show' || fs === 'result') && ts() >= pile.T.band - 0.45) || mjs.rulerK > 0.02), d0 = mjs.down;   /* 狭い画面では跳び下りない（帯の札とタブを覆う）。テープは帯の 2 段目に出す */
     mjs.down = clamp(mjs.down + (want ? 1 : -1) * dt / 0.32, 0, 1); if ((d0 < 1 && mjs.down >= 1) || (d0 > 0 && mjs.down <= 0)) { kick = 1; SND.thump(0.5); }
     const to = want ? 1.3 : 1; mjs.scale += (to - mjs.scale) * (1 - Math.exp(-dt * (to > mjs.scale ? 9 : 5))); }
   // 街の中へ出る・帯へ戻る（0.42 秒の弧）。街の中では点から点へ（0.24 秒）
@@ -1189,10 +1198,38 @@ for (const w of ['500', '600', '700']) document.fonts?.load(`${w} 20px Oswald`, 
 const jp = (px, w = 900) => `${w} ${px}px ${F_JP}`, num = (px, w = 700) => `${w} ${px}px ${F_NUM}`;
 function rich(parts, x, y, align = 'center', halo = PAPER, hw = 0.3) {
   let w = 0; for (const p of parts) { ui.font = p.font; p.w = ui.measureText(p.t).width; w += p.w; }
+  let sc = 1; if (L.cmp && align !== 'right') { const room = align === 'center' ? W - 16 : W - 8 - x; if (w > room && room > 60) sc = room / w; }   // 狭い画面：はみ出す字は、その場で縮める（PC は今までどおり）
+  if (sc < 1) { ui.save(); ui.translate(x, y); ui.scale(sc, sc); ui.translate(-x, -y); }
   const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x; ui.textAlign = 'left'; ui.textBaseline = 'alphabetic'; ui.lineJoin = 'round';
   if (halo) { let q = x0; for (const p of parts) { ui.font = p.font; ui.lineWidth = parseFloat(p.font.match(/([\d.]+)px/)[1]) * hw; ui.strokeStyle = halo; ui.strokeText(p.t, q, y + (p.dy || 0)); q += p.w; } }
   let q = x0; for (const p of parts) { ui.font = p.font; ui.fillStyle = p.fill || INK; ui.fillText(p.t, q, y + (p.dy || 0)); q += p.w; }
-  return w;
+  if (sc < 1) ui.restore();
+  return w * sc;
+}
+// 狭い画面の折り返し：字ごとに切る。句読点・閉じ括弧は行の頭に来ないよう前の行にぶら下げ、切る所は後ろ 16 字の中の「、。）÷」の後か「「（」の前を選ぶ
+function wrapText(t, font, maxW) {
+  ui.font = font; if (ui.measureText(t).width <= maxW) return [t];
+  const out = [], good = '、。）」 ÷＝・', noHead = '、。）」';
+  let line = '';
+  for (const ch of t) {
+    const nl = line + ch; if (ui.measureText(nl).width <= maxW || !line || noHead.includes(ch)) { line = nl; continue; }
+    let cut = line.length; for (let i = line.length - 1; i >= Math.max(1, line.length - 16); i--) { if (good.includes(line[i])) { cut = i + 1; break; } if ('「（'.includes(line[i])) { cut = i; break; } }   /* 開き括弧の前でも切れる */
+    out.push(line.slice(0, cut).trimEnd()); line = line.slice(cut).trimStart() + ch;
+  }
+  if (line) out.push(line); return out;
+}
+// 見出しの下の説明（1 行）。狭い画面では折り返す
+function subText(t, y, font, fill, halo) {
+  if (!L.cmp) return rich([{ t, font, fill }], W / 2, y, 'center', halo);
+  const lh = parseFloat(font.match(/([\d.]+)px/)[1]) * 1.4; wrapText(t, font, W - 24).forEach((s, i) => rich([{ t: s, font, fill }], W / 2, y + i * lh, 'center', halo));
+}
+// 白い札（街の上でも読める説明の 1 行）。狭い画面では、部分ごとに行を分けて折り返す。返すのは札の高さ
+function infoBox(parts, yy, fpx) {
+  let w = 0; for (const q of parts) { ui.font = q.font; w += ui.measureText(q.t).width; }
+  let lines = [parts]; if (L.cmp && w > W - 40) { lines = []; for (const q of parts) for (const s of wrapText(q.t.trim(), q.font, W - 40)) lines.push([{ ...q, t: s }]); }
+  const lh = fpx + 7, ws = lines.map((ln) => ln.reduce((a, q) => { ui.font = q.font; return a + ui.measureText(q.t).width; }, 0)), bw = Math.max(...ws), bh = lines.length * lh + 6;
+  roundRect(W / 2 - bw / 2 - 12, yy, bw + 24, bh, 4); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill(); ui.lineWidth = 1.5; ui.strokeStyle = INK; ui.stroke();
+  lines.forEach((ln, i) => rich(ln, W / 2 - ws[i] / 2, yy + fpx + 4.5 + i * lh, 'left', null)); return bh;
 }
 function roundRect(x, y, w, h, r) { ui.beginPath(); ui.moveTo(x + r, y); ui.arcTo(x + w, y, x + w, y + h, r); ui.arcTo(x + w, y + h, x, y + h, r); ui.arcTo(x, y + h, x, y, r); ui.arcTo(x, y, x + w, y, r); ui.closePath(); }
 // テープ：メジャーくん（手前の右下）から街へ。world があれば、街の中の本当の長さで 10 m ごとに目盛り
@@ -1214,7 +1251,7 @@ function drawTape(ex, ey, world, sx = L.tail.x, sy = L.tail.y, w0 = Math.max(8, 
 // 目盛りはテープに付いているので、伸びる間はテープと一緒に動き、伸び切った所で数の所に赤い印が立つ
 function drawRulerTape(gx0, by, t, T) {
   if (mjs.outK < 0.01) L.rulerRoot = { x: L.tail.x, y: L.tail.y };   // 根元＝帯にいる時のメジャー君。街へ出ている時は、最後に帯にいた所
-  const R0 = L.rulerRoot ?? { x: cornerX() + 30, y: by + 30 }, K = easeOut(mjs.rulerK), hgt = 24, yc = clamp(R0.y, by + 14, by + 46), xr = Math.max(R0.x + 10, gx0 + 180), xl = lerp(xr, gx0, K);
+  const R0 = L.rulerRoot ?? { x: cornerX() + 30, y: by + 30 }, K = easeOut(mjs.rulerK), hgt = 24, yc = L.nar ? L.yM + 17 : clamp(R0.y, by + 14, L.short ? by + 30 : by + 46), xr = L.nar ? W - 14 : Math.max(R0.x + 10, gx0 + 180), xl = lerp(xr, gx0, K);   // 狭い画面：帯の 2 段目を、右の端（メジャー君の足元）から左へ
   const Nn = Math.max(RATIO, 1), span = (xr - 30 - gx0) * 0.86, xN = xl + span;
   ui.save(); ui.lineJoin = 'round';
   ui.beginPath(); ui.rect(xl, yc - hgt / 2, xr - xl, hgt); ui.fillStyle = TAPE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
@@ -1267,11 +1304,9 @@ function drawTsumuHead(hp, haloC, by) {
   }
   if (t >= T.res0 + 0.35) { ui.globalAlpha = clamp((t - T.res0 - 0.35) / 0.5, 0, 1);
     rich([{ t: tName() + 'の高さは、' + uName() + ' ', font: jp(hp) }, { t: txt, font: num(hp * 1.6), fill: RED, dy: 2 }, { t: ' ' + unit.ctr + '分。', font: jp(hp) }], W / 2, L.headY + 4, 'center', haloC);
-    rich([{ t: '高さ ' + DH.toFixed(1) + ' m ÷ ' + tm.hU.toFixed(1) + ' m（' + tName() + 'は ' + TG.hSrc + '。' + (unit === SAMPLE ? '家は架空の見本' : unit.hSrc ?? '') + '）', font: jp(hp * 0.52, 700), fill: SUB }], W / 2, L.headY + hp * 1.15, 'center', haloC); ui.globalAlpha = 1; }
+    subText('高さ ' + DH.toFixed(1) + ' m ÷ ' + tm.hU.toFixed(1) + ' m（' + tName() + 'は ' + TG.hSrc + '。' + (unit === SAMPLE ? '家は架空の見本' : unit.hSrc ?? '') + '）', L.headY + hp * 1.15, jp(hp * 0.52, 700), SUB, haloC); ui.globalAlpha = 1; }
   if (t >= T.ui && !shotMode) { const a = clamp((t - T.ui) / 0.35, 0, 1), up = (1 - easeOut(a)) * 14; ui.globalAlpha = a; ui.font = jp(16);
-    const w2 = ui.measureText('もう 1 回').width + 40, w1 = ui.measureText(tShort() + 'を駅に置く').width + 48; let bx0 = W - 22 - (TG.only ? 0 : w1 + 10) - w2;
-    const y = (bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48) + up;   // 左下の札と重なる幅の時は、札の上の段へ
-    if (!TG.only) bx0 += button('toOku', tShort() + 'を駅に置く', bx0, y, 48, true, null, 16, 24) + 10; button('tsAgain', 'もう 1 回', bx0, y, 48, false, null, 16, 20); ui.globalAlpha = 1; }
+    againButtons('tsAgain', up, W - 22, !TG.only); ui.globalAlpha = 1; }
 }
 // 面積：見出し（問い → 数え上げ → 決まり → 答え）。数の所の 3 つの部分（前の字・数・後ろの字）。ごく小さい時は「○ 分の 1」
 const msParts = () => (ms.n < 0.095 ? [uName() + ' の ', fmt(1 / ms.n), ' 分の 1。'] : [uName() + ' ', tsNum(ms.n), ' ' + unit.ctr + '分。']);
@@ -1289,11 +1324,9 @@ function drawMensekiHead(hp, haloC, by) {
   }
   if (t >= T.res0 + 0.35) { ui.globalAlpha = clamp((t - T.res0 - 0.35) / 0.5, 0, 1); const [a, b, c] = msParts();
     rich([{ t: tName() + 'の面積は、' + a, font: jp(hp) }, { t: b, font: num(hp * 1.6), fill: RED, dy: 2 }, { t: c, font: jp(hp) }], W / 2, L.headY + 4, 'center', haloC);
-    rich([{ t: '足元 ' + m2txt(AREA) + ' m² ÷ ' + m2txt(unit.area) + ' m²（PLATEAU の建物の足元。敷地ではない' + (unit === SAMPLE ? '。家は架空の見本' : '') + '）', font: jp(hp * 0.52, 700), fill: SUB }], W / 2, L.headY + hp * 1.15, 'center', haloC); ui.globalAlpha = 1; }
+    subText('足元 ' + m2txt(AREA) + ' m² ÷ ' + m2txt(unit.area) + ' m²（PLATEAU の建物の足元。敷地ではない' + (unit === SAMPLE ? '。家は架空の見本' : '') + '）', L.headY + hp * 1.15, jp(hp * 0.52, 700), SUB, haloC); ui.globalAlpha = 1; }
   if (t >= T.ui && !shotMode) { const a = clamp((t - T.ui) / 0.35, 0, 1), up = (1 - easeOut(a)) * 14; ui.globalAlpha = a; ui.font = jp(16);
-    const w2 = ui.measureText('もう 1 回').width + 40, w1 = ui.measureText(tShort() + 'を駅に置く').width + 48; let bx0 = Math.min(L.mx, cornerX()) - 16 - w1 - w2 - 10;
-    const y = (bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48) + up;
-    bx0 += button('toOku', tShort() + 'を駅に置く', bx0, y, 48, true, null, 16, 24) + 10; button('msAgain', 'もう 1 回', bx0, y, 48, false, null, 16, 20); ui.globalAlpha = 1; }
+    againButtons('msAgain', up, Math.min(L.mx, cornerX()) - 16); ui.globalAlpha = 1; }
 }
 function drawMenseki() {   // 1 に満たない時：重ねた足元に「ここまで 0.28」
   if (!ms || ms.mode !== 'lay' || ms.st === 'home' || fs === 'ret') return; const a = clamp((clock - ms.t0 - ms.T.slam) / 0.3, 0, 1); if (a <= 0) return;
@@ -1330,7 +1363,7 @@ function chipsOn() {   // 東京ドームの前では、いつも出す（動い
 }
 const CHIP_H = 38;
 function drawChips(by, halo) {
-  if (!chipsOn()) { L.chipsR = 0; return; } const age = clock - chipsSeen, y = by - CHIP_H - 12 + (1 - outBack(clamp(age / 0.3, 0, 1))) * 22; let x = 14; ui.globalAlpha = clamp(age / 0.2, 0, 1);
+  if (!chipsOn()) { L.chipsR = 0; return; } if (L.nar) return drawChipsNar(); const age = clock - chipsSeen, y = by - CHIP_H - 12 + (1 - outBack(clamp(age / 0.3, 0, 1))) * 22; let x = 14; ui.globalAlpha = clamp(age / 0.2, 0, 1);
   const cut = (s) => (s.length > 10 ? s.slice(0, 9) + '…' : s);
   const chip = (id, cap, text) => { ui.font = jp(15, 900); const w = Math.max(112, ui.measureText(text).width + 46); if (cap) rich([{ t: cap, font: jp(11.5, 700), fill: SUB }], x + 2, y - 5, 'left', halo, 0.5);
     roundRect(x, y, w, CHIP_H, 7); ui.fillStyle = menu?.kind === id || hov(x, y, w, CHIP_H) ? HOVER : WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
@@ -1344,6 +1377,39 @@ function drawChips(by, halo) {
   if (atDome()) chip('U', '数える物', cut(uName())); else fixed('数える物', top === 'nazoru' ? 'いつもの道' : '街の建物');
   x += 8; chip('P', '', 'おすすめの比べ');
   L.chipsR = x; ui.globalAlpha = 1;
+}
+// 狭い画面の札：帯の 1 段目に、幅いっぱいに並べる。呼び名（測る物・数える物）は札の中の上に小さく
+function drawChipsNar() {
+  const age = clock - chipsSeen, h = 40, y = L.yC, gap = 8, room = W - 28 - gap * 2; ui.globalAlpha = clamp(age / 0.2, 0, 1);
+  const its = [{ id: 'T', cap: '測る物', text: tShort() }, atDome() ? { id: 'U', cap: '数える物', text: uName() } : { cap: '数える物', text: top === 'nazoru' ? 'いつもの道' : '街の建物', fixed: true }, { id: 'P', cap: '', text: 'おすすめ' }];
+  let ws = [];
+  for (let n = 12; n >= 4; n--) { ui.font = jp(14, 900); ws = its.map((it) => { it.s = it.text.length > n ? it.text.slice(0, n - 1) + '…' : it.text; return ui.measureText(it.s).width + (it.fixed ? 22 : 38); }); if (ws.reduce((a, b) => a + b, 0) <= room) break; }   // はみ出す時は、名前を短くする
+  const extra = room - ws.reduce((a, b) => a + b, 0); if (extra > 0) { ws[0] += extra / 2; ws[1] += extra / 2; }   // 余りは測る物・数える物へ（押しやすく）
+  let x = 14;
+  its.forEach((it, k) => { const w = ws[k]; roundRect(x, y, w, h, 7);
+    if (it.fixed) { ui.fillStyle = 'rgba(251,248,241,0.82)'; ui.fill(); ui.lineWidth = 1.5; ui.setLineDash([4, 4]); ui.strokeStyle = SUB; ui.stroke(); ui.setLineDash([]); }
+    else { ui.fillStyle = menu?.kind === it.id ? HOVER : WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); }
+    ui.textAlign = 'left'; ui.textBaseline = 'middle';
+    if (it.cap) { ui.font = jp(9.5, 700); ui.fillStyle = SUB; ui.fillText(it.cap, x + 10, y + 11); }
+    ui.font = jp(14, it.fixed ? 700 : 900); ui.fillStyle = it.fixed ? SUB : INK; ui.fillText(it.s, x + 10, it.cap ? y + 27 : y + h / 2 + 1);
+    if (!it.fixed) { const ay = y + h / 2 - 3; ui.fillStyle = INK; ui.beginPath(); ui.moveTo(x + w - 23, ay); ui.lineTo(x + w - 11, ay); ui.lineTo(x + w - 17, ay + 7); ui.closePath(); ui.fill(); hits.push({ id: 'chip', x, y, w, h, data: it.id }); L['chip' + it.id] = { x, y, w }; }
+    x += w + gap; });
+  L.chipsR = 0; ui.globalAlpha = 1;
+}
+// 狭い画面のタブ：帯のいちばん下の段に、幅いっぱいで等分（指で押しやすい高さ 42）
+function drawTabsNar() {
+  if (shotMode) return; const gap = 5, sep = 8, n = TABS.length, w = (W - 28 - gap * (n - 1) - sep) / n, h = 42, y = L.yT; let x = 14;
+  for (const [id, label, qn] of TABS) { if (id === 'nazoru') x += sep; const on = top === id;
+    roundRect(x, y, w, h, 6); ui.fillStyle = on ? INK : WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'center'; ui.textBaseline = 'middle';
+    ui.font = jp(9.5, 700); ui.fillStyle = on ? '#CFCBC0' : SUB; ui.fillText(qn, x + w / 2, y + 11.5); ui.font = jp(14); ui.fillStyle = on ? '#FFFFFF' : INK; ui.fillText(label, x + w / 2, y + 28, w - 6);
+    hits.push({ id: 'tab_' + id, x, y, w, h }); x += w + gap; }
+}
+// 結果のあとのボタン（置くへ／もう 1 回）。x1＝右の端。狭い画面は字を短く・少し小さく
+function againButtons(againId, up, x1, oku = true) {
+  const nar = L.nar, px = nar ? 15 : 16, h = nar ? 44 : 48, lab = nar ? '駅に置く' : tShort() + 'を駅に置く'; ui.font = jp(px);
+  const w2 = ui.measureText('もう 1 回').width + (nar ? 32 : 40), w1 = oku ? ui.measureText(lab).width + (nar ? 36 : 48) : 0; let bx0 = x1 - w2 - (oku ? w1 + 10 : 0);
+  const y = (bx0 < (L.chipsR ?? 0) + 12 ? L.by - CHIP_H - 12 - 24 - h : L.by - 14 - h) + up;   // 左下の札と重なる幅の時は、札の上の段へ
+  if (oku) bx0 += button('toOku', lab, bx0, y, h, true, null, px, nar ? 18 : 24) + 10; button(againId, 'もう 1 回', bx0, y, h, false, null, px, nar ? 16 : 20);
 }
 function menuRows() {
   const rows = [], k = menu.kind;
@@ -1364,15 +1430,15 @@ function menuRows() {
 function drawMenu(by) {
   if (!menu) return; ui.lineJoin = 'round';
   if (menu.kind === 'I') {   // 数え方と出典（帯の長い 1 行を、ここにまとめた）
-    const lines = (L.credit ?? '').split(' ／ '); ui.font = jp(12, 700); let w = 260; for (const t of lines) w = Math.max(w, ui.measureText(t).width + 28); w = Math.min(w, W - 28); const h = lines.length * 22 + 16, y0 = by - 10 - h;
+    const lines = L.nar ? (L.credit ?? '').split(' ／ ').flatMap((t) => wrapText(t, jp(12, 700), W - 56)) : (L.credit ?? '').split(' ／ '); ui.font = jp(12, 700); let w = 260; for (const t of lines) w = Math.max(w, ui.measureText(t).width + 28); w = Math.min(w, W - 28); const h = lines.length * 22 + 16, y0 = by - 10 - h;
     roundRect(14, y0, w, h, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.fillStyle = INK; lines.forEach((t, i) => ui.fillText(t, 28, y0 + 19 + i * 22, w - 28)); return; }
   const rows = menuRows(), a = L['chip' + menu.kind] ?? { x: 14, y: by - CHIP_H - 12, w: 150 }, rh = 31; let w = Math.max(a.w, 200);
-  for (const r of rows) { ui.font = jp(13, 900); w = Math.max(w, ui.measureText(r.t).width + (r.s ? 124 : 44)); }
+  for (const r of rows) { ui.font = jp(13, 900); w = Math.max(w, ui.measureText(r.t).width + (r.s ? 124 : 44)); } if (L.nar) w = Math.min(w, W - 16);
   const x = clamp(a.x, 8, W - w - 8), y0 = a.y - 20 - rows.length * rh;
   roundRect(x, y0, w, rows.length * rh, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
   rows.forEach((r, i) => { const yy = y0 + i * rh; if (r.main) { roundRect(x + 3, yy + 3, w - 6, rh - 6, 4); ui.fillStyle = hov(x, yy, w, rh) ? '#3A3D42' : INK; ui.fill(); } else if (hov(x, yy, w, rh)) { roundRect(x + 3, yy + 3, w - 6, rh - 6, 4); ui.fillStyle = HOVER; ui.fill(); }
     if (r.cur) { ui.beginPath(); ui.arc(x + 13, yy + rh / 2, 3.5, 0, 7); ui.fillStyle = INK; ui.fill(); }
-    ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.font = jp(13, r.cur || r.main ? 900 : 700); ui.fillStyle = r.main ? '#FFFFFF' : INK; ui.fillText(r.t, x + 24, yy + rh / 2 + 1);
+    ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.font = jp(13, r.cur || r.main ? 900 : 700); ui.fillStyle = r.main ? '#FFFFFF' : INK; if (L.nar) ui.fillText(r.t, x + 24, yy + rh / 2 + 1, w - (r.s ? 104 : 34)); else ui.fillText(r.t, x + 24, yy + rh / 2 + 1);
     if (r.s) { ui.textAlign = 'right'; ui.font = num(13, 600); ui.fillStyle = SUB; ui.fillText(r.s, x + w - 12, yy + rh / 2 + 1); }
     hits.push({ id: r.id, x, y: yy, w, h: rh, data: r.data, menu: true }); });
 }
@@ -1646,23 +1712,23 @@ const nzShown = () => (nz.run && nz.runK != null ? nz.len - (1 - nz.runK) * Math
 function drawStationRow(gx0, by) {
   rich([{ t: '場所', font: jp(12, 700), fill: SUB }], gx0, by + 29, 'left', null); let x = gx0 + 32;
   // 駅の名前を打つ欄（本物の入力欄を上に重ねる。ここの絵は、保存する絵に写すため）
-  L.q = { x, y: by + 9, w: clamp(W * 0.14, 130, 200), h: 30 }; roundRect(L.q.x, L.q.y, L.q.w, L.q.h, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
+  L.q = { x, y: by + 9, w: L.nar ? clamp(W * 0.4, 130, 200) : clamp(W * 0.14, 130, 200), h: 30 }; roundRect(L.q.x, L.q.y, L.q.w, L.q.h, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
   ui.font = jp(13, 700); ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.fillStyle = qEl.value ? INK : '#A7A39A'; ui.fillText(qEl.value || '駅・住所・地名（全国）', L.q.x + 9, L.q.y + L.q.h / 2 + 1); x += L.q.w + 10;
   if (os === 'far' || (notice && clock - notice.t0 < (notice.sug ? 16 : 7))) {
     const txt = os === 'far' ? (far.tg.w === city || far.cached ? far.label : far.res && far.res.status !== 'ok' ? '…' : `${far.label}　${(far.loaded / 1e6).toFixed(1)} MB 読んだ`) : notice.text;
-    if (os === 'far' && !(far.tg.w === city || far.cached)) { const w = clamp(far.loaded / 50e6, 0.02, 1) * 220; ui.fillStyle = TAPE; ui.fillRect(x, by + 12, w, 24); ui.lineWidth = 2; ui.strokeStyle = INK; ui.strokeRect(x, by + 12, w, 24); x += w + 10;
+    if (os === 'far' && !(far.tg.w === city || far.cached)) { const w = clamp(far.loaded / 50e6, 0.02, 1) * (L.nar ? 70 : 220); ui.fillStyle = TAPE; ui.fillRect(x, by + 12, w, 24); ui.lineWidth = 2; ui.strokeStyle = INK; ui.strokeRect(x, by + 12, w, 24); x += w + 10;
       if (!far.res && far.ac) { ui.font = jp(13, 700); const tw = ui.measureText(txt).width; button('cancelFar', 'やめる', x + tw + 14, by + 10, 28, false, null, 12, 12); } }
     const tw2 = rich([{ t: txt, font: jp(13, 700), fill: INK }], x, by + 29, 'left', null); x += tw2;
     if (os !== 'far' && notice?.sug) { const sg = notice.sug; rich([{ t: '近くなら', font: jp(12, 700), fill: SUB }], x + 14, by + 29, 'left', null); x += 70 + button('sug', sg.name + '駅へ（' + (sg.km >= 10 ? fmt(sg.km) : sg.km.toFixed(1)) + ' km）', x + 70, by + 10, 28, true, sg, 12, 12); }
-  } else for (const s of (Wd === city ? stations : [Wd.stations[0], ...stations])) { ui.font = jp(13, 700); const here = Wd !== city && s === Wd.stations[0], w = ui.measureText(s.name).width + 20, on = (here || Wd === city) && (place?.station === s.name || (os === 'move' && move?.to === s)); if (x + w > L.mx - 210) break;
+  } else for (const s of (Wd === city ? stations : [Wd.stations[0], ...stations])) { ui.font = jp(13, 700); const here = Wd !== city && s === Wd.stations[0], w = ui.measureText(s.name).width + 20, on = (here || Wd === city) && (place?.station === s.name || (os === 'move' && move?.to === s)); if (x + w > (L.nar ? W - 14 : L.mx - 210)) break;
     roundRect(x, by + 10, w, 28, 14); ui.fillStyle = on ? INK : hov(x, by + 10, w, 28) ? HOVER : WHITE; ui.fill(); ui.lineWidth = 1.5; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'center'; ui.textBaseline = 'middle'; ui.fillStyle = on ? '#FFFFFF' : INK; ui.fillText(s.name, x + w / 2, by + 24.5); hits.push({ id: 'st', x, y: by + 10, w, h: 28, data: here ? Wd.st : s }); x += w + 6; }
   // 候補（8 件まで。端末の中の一覧だけで探す）
-  if (cands.length) { const rh = 32, cw = Math.max(L.q.w, 330), y0 = by - 8 - cands.length * rh; roundRect(L.q.x, y0, cw, cands.length * rh, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
+  if (cands.length) { const rh = 32, cw = L.nar ? Math.min(Math.max(L.q.w, 330), W - L.q.x - 8) : Math.max(L.q.w, 330), y0 = (L.nar ? L.by : by) - 8 - cands.length * rh;   /* 狭い画面：帯の上へ（帯の中だと札に隠れる） */ roundRect(L.q.x, y0, cw, cands.length * rh, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
     cands.forEach((c, k) => { const yy = y0 + k * rh; if (k === 0) { roundRect(L.q.x + 3, yy + 3, cw - 6, rh - 6, 4); ui.fillStyle = 'rgba(241,194,50,0.45)'; ui.fill(); } ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.font = jp(14, 900); ui.fillStyle = INK; ui.fillText(c[0], L.q.x + 12, yy + rh / 2 + 1); const nw = ui.measureText(c[0]).width; ui.font = jp(10.5, 400); ui.fillStyle = SUB; let ln = c[3]; while (ln.length > 4 && ui.measureText(ln).width > cw - nw - 34) ln = ln.slice(0, -2) + '…'; ui.fillText(ln, L.q.x + 20 + nw, yy + rh / 2 + 1); hits.push({ id: 'cand', x: L.q.x, y: yy, w: cw, h: rh, data: c }); }); }
   return x;
 }
 function drawUI() {
-  ui.setTransform(UPR, 0, 0, UPR, 0, 0); ui.clearRect(0, 0, W, H); hits.length = 0; L.q = null;
+  ui.setTransform(UPR, 0, 0, UPR, 0, 0); ui.clearRect(0, 0, W, H); hits.length = 0; L.q = null; L.infoB = null;
   const t = ts(), T = pile.T, sh = showing(), by = L.by, hp = L.headPx, furu = top === 'furu', domeSt = atDome(), haloC = mapK > 0.5 ? '#FFFFFF' : PAPER;
   // メジャー君の今の姿勢と、テープの出口（テープはこの後で描く。体はその上に描くので、テープは体の奥から出て見える）
   const mjp = mjPose(), MG = mjGeom(), mjFy = MG.fy; { const tl = ACT && mjs.view && mjv ? mjv.tail(mjs.view, MG.mcx, mjFy, MG.mh, { facing: mjs.vflip ?? 1 }) : mj.tail(MG.mcx, mjFy, MG.mh, mjp); L.tail = { x: tl.x, y: tl.y }; L.tailW = tl.w; L.tailR = (mjFy - tl.y) / MG.mh; } L.mxNow = MG.mcx - MG.mw / 2;
@@ -1712,7 +1778,7 @@ function drawUI() {
   // 置く：タップした建物と「この建物を降らせる」
   if (top === 'oku' && picked && os === 'rest' && (!shotMode || FILM)) {   // 撮影（FILM）では、札の名前と寸法だけ出す   // 押した建物の札：呼び方・高さと足元・できる事 3 つ（設計図 5.3）
     const i = picked.i, u = picked.u ??= unitFromBuilding(i), p = S3(Wd.bx[i], Wd.bh[i] + 0.3, Wd.bz[i]), age = clock - picked.t0, k = outBack(clamp(age / 0.22, 0, 1)), title = u.label ?? u.name;
-    ui.font = jp(14, 900); const isT = TG.key === tKey(i), pr = pickRole?.role, cw = Math.max(306, ui.measureText(title).width + 28), ch = FILM ? 62 : pr ? 108 : isT ? 100 : 136, cx = clamp(p.x - cw / 2, 8, W - cw - 8), cy = clamp(p.y - 20 - ch, 74, by - ch - (chipsOn() ? 80 : 10));
+    ui.font = jp(14, 900); const isT = TG.key === tKey(i), pr = pickRole?.role, cw = Math.min(Math.max(306, ui.measureText(title).width + 28), L.nar ? W - 16 : 1e9), ch = FILM ? 62 : pr ? 108 : isT ? 100 : 136, cx = clamp(p.x - cw / 2, 8, W - cw - 8), cy = clamp(p.y - 20 - ch, L.nar ? L.headY + L.headPx * 3 : 74, by - ch - (chipsOn() && !L.nar ? 80 : 10));
     ui.save(); ui.translate(p.x, p.y); ui.scale(k, k); ui.translate(-p.x, -p.y);
     ui.strokeStyle = INK; ui.lineWidth = 1.5; ui.beginPath(); ui.moveTo(p.x, p.y - 2); ui.lineTo(clamp(p.x, cx + 14, cx + cw - 14), cy + ch); ui.stroke();
     roundRect(cx, cy, cw, ch, 4); ui.fillStyle = WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
@@ -1732,23 +1798,27 @@ function drawUI() {
   // 下の帯（紙の色はここだけ全面）：切り替え・駅・ものさし
   ui.fillStyle = PAPER; ui.fillRect(0, by, W, L.bandH); ui.fillStyle = INK; ui.fillRect(0, by - 1, W, 2);
   let x = 14;
-  for (const [id, label, qn] of shotMode ? [] : TABS) { if (id === 'nazoru') x += 10; /* 東京ドームの前の 3 つ｜街の 2 つ */ ui.font = jp(9.5, 700); const wq = ui.measureText(qn).width; ui.font = jp(14); const w = Math.max(wq, ui.measureText(label).width) + 22, on = top === id;   // タブが 5 つになったので、量の名前を上・動詞を下の 2 段にして幅を詰める
+  if (L.nar) drawTabsNar(); else for (const [id, label, qn] of shotMode ? [] : TABS) { if (id === 'nazoru') x += 10; /* 東京ドームの前の 3 つ｜街の 2 つ */ ui.font = jp(9.5, 700); const wq = ui.measureText(qn).width; ui.font = jp(14); const w = Math.max(wq, ui.measureText(label).width) + 22, on = top === id;   // タブが 5 つになったので、量の名前を上・動詞を下の 2 段にして幅を詰める
     roundRect(x, by + 5, w, 37, 6); ui.fillStyle = on ? INK : hov(x, by + 5, w, 37) ? HOVER : WHITE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'center'; ui.textBaseline = 'middle';
     ui.font = jp(9.5, 700); ui.fillStyle = on ? '#CFCBC0' : SUB; ui.fillText(qn, x + w / 2, by + 14.5); ui.font = jp(14); ui.fillStyle = on ? '#FFFFFF' : INK; ui.fillText(label, x + w / 2, by + 30); hits.push({ id: 'tab_' + id, x, y: by + 5, w, h: 37 }); x += w + 5; }
-  x += 14; const gx0 = x, gx1 = L.mx - 14;
+  x += 14; const gx0 = L.nar ? 14 : x, gx1 = L.mx - 14, rowBy = L.nar ? L.yM - 6 : by;   // rowBy：その場面の操作を描く段の上の端（狭い画面は帯の 2 段目）
   if (shotMode && !(furu && mjs.rulerK > 0.001)) { /* 押す物は描かない */ }
   else if (domeSt) {
     if (furu && mjs.rulerK > 0.001) drawRulerTape(gx0, by, t, T);   // ものさし＝メジャー君のテープ（体の横から、帯の上をまっすぐ左へ）
     else { let xx = gx0; 
-      const fm = furu && !sh ? fitMsg(unit) : null; rich([{ t: furu ? (sh ? '' : fm ?? 'メジャーくんのテープを、' + tShort() + 'まで引っぱる') : top === 'menseki' ? uName() + 'を、' + tShort() + 'の足元に敷く' : uName() + 'を、' + tShort() + 'の高さまで積む', font: jp(12, 700), fill: fm ? INK : SUB }], xx, by + 29, 'left', null); }
-  } else if (top === 'nazoru') { drawNazoruBand(gx0, by); }
+      const fm = furu && !sh ? fitMsg(unit) : null; rich([{ t: furu ? (sh ? '' : fm ?? 'メジャーくんのテープを、' + tShort() + 'まで引っぱる') : top === 'menseki' ? uName() + 'を、' + tShort() + 'の足元に敷く' : uName() + 'を、' + tShort() + 'の高さまで積む', font: jp(12, 700), fill: fm ? INK : SUB }], xx, rowBy + 29, 'left', null); }
+  } else if (top === 'nazoru') { drawNazoruBand(gx0, rowBy); }
   else {
-    x = drawStationRow(gx0, by);
-    if (best > 0 && x + 190 < L.mx - 10) rich([{ t: 'これまでの最高 ', font: jp(12, 700), fill: SUB }, { t: fmt(best), font: num(24) }, { t: ' 棟', font: jp(12, 700) }], x + 14, by + 31, 'left', null);   // メジャー君に隠れないよう、駅のボタンの続きに
+    x = drawStationRow(gx0, rowBy);
+    if (!L.nar && best > 0 && x + 190 < L.mx - 10) rich([{ t: 'これまでの最高 ', font: jp(12, 700), fill: SUB }, { t: fmt(best), font: num(24) }, { t: ' 棟', font: jp(12, 700) }], x + 14, by + 31, 'left', null);   // メジャー君に隠れないよう、駅のボタンの続きに
   }
   ui.font = jp(9.5, 400); ui.textAlign = 'left'; ui.textBaseline = 'alphabetic'; ui.fillStyle = SUB;
   const credit = ('3D都市モデル：国土交通省 PLATEAU（' + Wd.label + (TG.city ? '・' + TG.city : '') + '）を加工 ／ 地図：国土地理院 ／ 駅：国土数値情報 ／ ' + (furu ? 'かさ＝PLATEAU の箱（足元 × LOD1 の高さ）。並べやすいよう、同じ広さの四角に均して詰めている' : top === 'menseki' ? '面積＝PLATEAU の建物の足元（敷地ではない）。数える物は、同じ広さの四角に均して敷き、境からはみ出す分は切って割合で数えている' : top === 'tsumu' ? '高さ＝PLATEAU の計測高さ（無い建物は LOD1 の箱の高さ）。積む形は、その高さまで伸ばした柱。見本の家は架空' : top === 'nazoru' ? '長さ＝打った点を結んだ線（地面は平らとして）。' + tShort() + 'の 1 周＝PLATEAU の外形の周りの長さ' : '数え方：建物の中心が、置いた' + tShort() + 'の外形の中にある建物' + (Wd.kind === 'town' ? '。高さは PLATEAU の LOD1 の箱' : '')) + (TG.dome ? ' ／ 屋根の丸みは見た目の近似' : TG.note ? ' ／ ' + TG.note : '')); L.credit = credit;
-  if (shotMode) ui.fillText(credit, 14, H - 8, W - 28); else { const c0 = '出典：国土交通省 PLATEAU（加工して使用）・国土地理院・国土数値情報　'; ui.fillText(c0, 14, H - 8); const wc = ui.measureText(c0).width; ui.font = jp(10.5, 900); ui.fillStyle = INK; ui.fillText('ⓘ 数え方と出典', 14 + wc, H - 8); hits.push({ id: 'info', x: 14 + wc - 4, y: H - 21, w: 104, h: 19 });
+  if (L.nar) {   // 狭い画面：出典は短く 1 行（保存する絵では、全文を折り返して帯に）
+    if (shotMode) { const ls = wrapText(credit, jp(9.5, 400), W - 28); ui.fillStyle = SUB; ls.forEach((s, i) => ui.fillText(s, 14, H - 8 - L.sb - (ls.length - 1 - i) * 13)); }
+    else { const lk = 'ⓘ 数え方と出典'; ui.font = jp(10.5, 900); const lw = ui.measureText(lk).width; ui.textAlign = 'right'; ui.fillStyle = INK; ui.fillText(lk, W - 14, L.yCr); hits.push({ id: 'info', x: W - 14 - lw - 6, y: L.yCr - 16, w: lw + 12, h: 24 });
+      ui.font = jp(9.5, 400); ui.textAlign = 'left'; ui.fillStyle = SUB; ui.fillText('出典：国土交通省 PLATEAU（加工）・国土地理院・国土数値情報', 14, L.yCr, W - 28 - lw - 12); } }
+  else if (shotMode) ui.fillText(credit, 14, H - 8, W - 28); else { const c0 = '出典：国土交通省 PLATEAU（加工して使用）・国土地理院・国土数値情報　'; ui.fillText(c0, 14, H - 8); const wc = ui.measureText(c0).width; ui.font = jp(10.5, 900); ui.fillStyle = INK; ui.fillText('ⓘ 数え方と出典', 14 + wc, H - 8); hits.push({ id: 'info', x: 14 + wc - 4, y: H - 21, w: 104, h: 19 });
     if (DEV) { const ta = 'メジャー君の動き：' + (ACT ? '新しい' : '今まで') + '（押すと切り替え）', xa = 14 + wc + 122; ui.fillText(ta, xa, H - 8); hits.push({ id: 'actT', x: xa - 4, y: H - 21, w: ui.measureText(ta).width + 8, h: 19 }); } }
   if (MG.front) drawMj(MG, mjFy, mjp);
   // メジャー君の一言（口が無いので字で。頭の上に、テープの色の札）
@@ -1780,7 +1850,7 @@ function drawUI() {
       const st = sh ? null : stillOf(unit);
       if (st) {   // 降らせる絵が出ない組み合わせ：問いではなく、答えの文を出す。1 に満たない時は、数える物の届いた高さに印
         const [a, b, c] = stillParts(st); rich([{ t: tName() + ' 1 杯は、' + a, font: jp(hp) }, { t: b, font: num(hp * 1.6), fill: RED, dy: 2 }, { t: c, font: jp(hp) }], W / 2, L.headY + 4, 'center', haloC);
-        rich([{ t: stillSub(st), font: jp(hp * 0.52, 700), fill: SUB }], W / 2, L.headY + hp * 1.15, 'center', haloC);
+        subText(stillSub(st), L.headY + hp * 1.15, jp(hp * 0.52, 700), SUB, haloC);
         if (st.r < 1 && hero.visible && fs === 'home') { _v.setFromMatrixColumn(camera.matrixWorld, 0); const e = Math.max(unit.d, unit.w) * 0.62, p = S3(housePos.x + _v.x * e, housePos.y + unit.hh * st.r, housePos.z + _v.z * e);
           ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); p.x = Math.min(p.x, W - 150); ui.moveTo(p.x - 4, p.y); ui.lineTo(p.x + 22, p.y); ui.stroke(); inkTag(p.x + 62, p.y - 16, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: st.r < 0.095 ? '1/' + fmt(1 / st.r) : st.r.toFixed(2), font: num(17), fill: TAPE }]); }
       } else rich([{ t: tName() + ' 1 杯は、' + uName() + ' ', font: jp(hp) }, { t: '何' + unit.ctr + '分？', font: jp(hp), fill: RED }], W / 2, L.headY, 'center', haloC);
@@ -1794,12 +1864,10 @@ function drawUI() {
     }
     if (sh && t >= T.res0 + 0.35) { ui.globalAlpha = clamp((t - T.res0 - 0.35) / 0.5, 0, 1);
       rich([{ t: tName() + ' 1 杯は、' + uName() + ' ', font: jp(hp) }, { t: bigNum(), font: num(hp * 1.6), fill: RED, dy: 2 }, { t: ' ' + unit.ctr + '分。', font: jp(hp) }], W / 2, L.headY + 4, 'center', haloC);
-      rich([{ t: 'かさ（PLATEAU の箱 ' + (DVOL >= 1e5 ? (DVOL / 1e4).toFixed(1) + ' 万' : fmt(DVOL)) + ' m³）で数えた', font: jp(hp * 0.52, 700), fill: SUB }], W / 2, L.headY + hp * 1.15, 'center', haloC); ui.globalAlpha = 1; }
+      subText('かさ（PLATEAU の箱 ' + (DVOL >= 1e5 ? (DVOL / 1e4).toFixed(1) + ' 万' : fmt(DVOL)) + ' m³）で数えた', L.headY + hp * 1.15, jp(hp * 0.52, 700), SUB, haloC); ui.globalAlpha = 1; }
     if (sh && t >= T.ui) {   // 結果のあと：置くへ／もう 1 回
       const a = clamp((t - T.ui) / 0.35, 0, 1), up = (1 - easeOut(a)) * 14; ui.globalAlpha = a; ui.font = jp(16);
-      const w2 = ui.measureText('もう 1 回').width + 40, w1 = ui.measureText(tShort() + 'を駅に置く').width + 48; let bx0 = Math.min(L.mx, cornerX()) - 16 - w1 - w2 - 10;   // メジャー君が動いていても、ボタンは動かさない
-      const y = (bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48) + up;   // 左下の札と重なる幅の時は、札の上の段へ
-      bx0 += button('toOku', tShort() + 'を駅に置く', bx0, y, 48, true, null, 16, 24) + 10; button('again', 'もう 1 回', bx0, y, 48, false, null, 16, 20); ui.globalAlpha = 1;
+      againButtons('again', up, Math.min(L.mx, cornerX()) - 16); ui.globalAlpha = 1;
     }
     // はじめの場面：テープを引っぱる操作に気づかなくても始められるよう、右下に主のボタン（選んだ直後ですぐ動き出す時は出さない）
     { const b0 = intro.first ? intro.m2 + 0.2 : 0.3, c = clock - intro.t0;
@@ -1815,7 +1883,7 @@ function drawUI() {
     else if (counting || os === 'drag' || os === 'drop') { const px = hp * 2.3 * (1 + 0.14 * pulse); rich([{ t: fmt(shown), font: num(px) }, { t: ' 棟', font: jp(px * 0.38), dy: -px * 0.05 }], W / 2, L.headY + hp * 0.9, 'center', '#FFFFFF'); }
     else if (os === 'rest' && pickRole) {   // 地図で選んでいる間：何を選ぶかと、地図の動かし方
       rich([{ t: (pickRole.role === 'T' ? '測る物' : '数える物') + 'にする建物を、地図で押す', font: jp(hp) }], W / 2, L.headY, 'center', '#FFFFFF');
-      { const tip = '引く：地図を動かす　右ボタン（Shift）で引く：回す　輪：寄る・引く', fp = Math.max(11.5, hp * 0.55); ui.font = jp(fp, 700); const tw = ui.measureText(tip).width; roundRect(W / 2 - tw / 2 - 12, L.headY + hp * 1.05 - fp - 5, tw + 24, fp + 12, 5); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill();
+      { const tip = TOUCH ? '1 本指で引く：動かす　2 本指：つまむ＝寄る・ひねる＝回す' : '引く：地図を動かす　右ボタン（Shift）で引く：回す　輪：寄る・引く', fp = Math.max(11.5, hp * 0.55); ui.font = jp(fp, 700); const tw = ui.measureText(tip).width; roundRect(W / 2 - tw / 2 - 12, L.headY + hp * 1.05 - fp - 5, tw + 24, fp + 12, 5); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill();
         rich([{ t: tip, font: jp(fp, 700), fill: INK }], W / 2, L.headY + hp * 1.05, 'center', null); }
       if (!shotMode) { ui.font = jp(12.5); const bw = ui.measureText('やめる').width + 28; button('pickCancel', 'やめる', W / 2 - bw / 2, L.headY + hp * 1.4, 28, false, null, 12.5, 14); } }
     else if (os === 'rest' && place?.self) rich([{ t: tName() + 'を、測る物にした。', font: jp(hp) }, { t: '駅へ運ぶか、引いて動かす', font: jp(hp * 0.8, 700), fill: SUB }], W / 2, L.headY, 'center', '#FFFFFF');
@@ -1824,14 +1892,15 @@ function drawUI() {
       if (place.done != null && place.n > 0) {   // PLATEAU の属性（用途・高さ）を 1 行で。白い札にして、街の上でも読めるように
         const fpx = clamp(hp * 0.56, 11.5, 15), parts = [{ t: '住宅 ' + fmt(place.houses) + '・マンション ' + fmt(place.apts) + '・そのほか ' + fmt(place.n - place.houses - place.apts), font: jp(fpx, 700) }];
         if (poked.length) parts.push({ t: '　屋根を突き抜けた ' + poked.length + ' 棟（いちばん高い建物 ' + place.tallest.toFixed(1) + ' m）', font: jp(fpx, 700), fill: RED });
-        let w = 0; for (const q of parts) { ui.font = q.font; w += ui.measureText(q.t).width; } const yy = L.headY + hp * 0.62;
-        roundRect(W / 2 - w / 2 - 12, yy, w + 24, fpx + 13, 4); ui.fillStyle = 'rgba(255,255,255,0.94)'; ui.fill(); ui.lineWidth = 1.5; ui.strokeStyle = INK; ui.stroke(); rich(parts, W / 2 - w / 2, yy + fpx + 4.5, 'left', null); }
+        L.infoB = L.headY + hp * 0.62 + infoBox(parts, L.headY + hp * 0.62, fpx); }
       ui.globalAlpha = 1; }
   }
   // 結果を持ち帰る（文をコピー・絵を保存）。結果が出ている時だけ、右上に
-  if (resultText()) { const yb = W < 1180 ? L.headY + hp * 2.2 : 16, x0 = W - 204; /* どのタブでも右上（前は、積むだけ左上だった） */ button('copy', '文をコピー', x0, yb, 28, false, null, 12, 12); if (TG.label && !(top === 'nazoru' && nz?.st === 'len')) button('save', '絵を保存', x0 + 104, yb, 28, false, null, 12, 12); }
+  if (resultText() && L.nar) { const sv = TG.label && !(top === 'nazoru' && nz?.st === 'len'); ui.font = jp(12); const wc = ui.measureText('文をコピー').width + 24, wv = ui.measureText('絵を保存').width + 24, x0 = W - 14 - wc - (sv ? wv + 8 : 0);   // 狭い画面：いちばん上の段の右（見出しの下だと、選ぶ時の「やめる」と重なる）
+    button('copy', '文をコピー', x0, 10, 28, false, null, 12, 12); if (sv) button('save', '絵を保存', x0 + wc + 8, 10, 28, false, null, 12, 12); }
+  else if (resultText()) { const yb = W < 1180 ? L.headY + hp * 2.2 : 16, x0 = W - 204; /* どのタブでも右上（前は、積むだけ左上だった） */ button('copy', '文をコピー', x0, yb, 28, false, null, 12, 12); if (TG.label && !(top === 'nazoru' && nz?.st === 'len')) button('save', '絵を保存', x0 + 104, yb, 28, false, null, 12, 12); }
   // 街の向きを戻す・タブの一言
-  let tly = 16;
+  let tly = L.nar ? 10 : 16;
   if (atTown() && (orbMoved() || panTo) && !orb.to && !shotMode) button('orbReset', panTo ? 'ドームの所へ戻る' : '向きを戻す', 14, tly, 28, false, null, 12, 12);
   { const q = mjs.ptr && clock - mjs.ptrT < 8 ? hits.find((o) => o.tip && mjs.ptr.x > o.x && mjs.ptr.x < o.x + o.w && mjs.ptr.y > o.y && mjs.ptr.y < o.y + o.h) : null;
     if (q && !shotMode) { ui.font = jp(12, 700); const w = ui.measureText(q.tip).width + 18; roundRect(q.x, q.y - 34, w, 26, 4); ui.fillStyle = INK; ui.fill(); ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.fillStyle = TAPE; ui.fillText(q.tip, q.x + 9, q.y - 20.5); } }
@@ -2133,6 +2202,44 @@ function render() {
 const pt = (e) => { const r = uic.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
 const inMascot = (p) => { const G = mjGeom(); return p.x > G.mcx - G.mw / 2 - 12 && p.x < G.mcx + G.mw / 2 + 12 && p.y > G.fy - G.mh - 10 && p.y < Math.min(L.by, G.fy) + 4; };
 let down = null, orbit = null, wantNazoru = false;
+// 指 2 本（スマホ）：つまむ＝寄る・引く、ひねる＝回す、2 本そろえて上下＝傾ける、2 本で引く＝地図を動かす（置く）。PC の輪・右ボタンと同じ所が、同じ場面で動く
+const TOUCH = LITE, TAPK = TOUCH ? 1.6 : 1;   // 指はマウスより揺れるので、押した・引いたの見分けをゆるめる
+const ptrs = new Map();   // 今ふれている指（pointerId → 画面の点）
+let prim = null, pinch = null, pinchAfter = false;   // prim＝1 本目の指。pinchAfter＝2 本指の後、残った指は離すまで何もしない（地図が跳ばないように）
+const pinchPts = () => { const p = ptrs.get(pinch.ids[0]), q = ptrs.get(pinch.ids[1]); return { p, q, d: Math.max(Math.hypot(q.x - p.x, q.y - p.y), 1), a: Math.atan2(q.y - p.y, q.x - p.x), m: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } }; };
+function pinchBase() { const T = pinchPts(); Object.assign(pinch, { d0: T.d, a0: T.a, m0: T.m, p0: { ...T.p }, q0: { ...T.q }, zoom0: orb.zoom, az0: orb.az, el0: orb.el, g0: groundAt(T.m.x, T.m.y), aOff: 0 }); }
+function pinchStart() {
+  if (pull) { retract = { t0: clock, ex: pull.x, ey: pull.y }; pull = null; }   // 1 本目の指で始めていた事（テープを引く・地図を引く）はやめる
+  drag = null; orbit = null; down = null; pinchAfter = false;
+  pinch = { ids: [...ptrs.keys()].slice(0, 2), mode: null }; pinchBase(); orb.to = null; lastInput = clock;
+}
+function pinchMove() {
+  const T = pinchPts(); lastInput = clock;
+  if (!atTown()) return;   // 東京ドームの前の場面は、PC と同じく見る向きが決まっている
+  if (!pinch.mode) {   // 動き出しで決める：2 本そろえて上下なら傾ける。ほかは、つまむ・ひねる・引く
+    const dp = { x: T.p.x - pinch.p0.x, y: T.p.y - pinch.p0.y }, dq = { x: T.q.x - pinch.q0.x, y: T.q.y - pinch.q0.y }, mv = Math.max(Math.hypot(dp.x, dp.y), Math.hypot(dq.x, dq.y));
+    if (mv < 10) return;
+    const vert = (v) => Math.abs(v.y) > Math.abs(v.x) * 1.4;
+    pinch.mode = os === 'rest' && dp.y * dq.y > 0 && vert(dp) && vert(dq) && Math.abs(T.d - pinch.d0) < mv * 0.5 ? 'tilt' : 'map';
+    pinchBase(); return;   // 決めた所から測り直す（動き出しの 10 px で跳ばない）
+  }
+  if (pinch.mode === 'tilt') { orb.el = clamp(pinch.el0 + (T.m.y - pinch.m0.y) * 0.2, 28, 84); return; }   // 上へ＝寝かせる、下へ＝真上から（PC の右ボタンで引くのと同じ向き）
+  const z = clamp(pinch.zoom0 * pinch.d0 / T.d, 0.3, 2.4); camW *= z / orb.zoom; orb.zoom = z; zoomT = clock;   // 広げる＝寄る。すぐ効かせる
+  if (os === 'rest') {
+    let da = T.a - pinch.a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (!pinch.aOff && Math.abs(da) > rad(14)) pinch.aOff = Math.sign(da) * rad(14);   // 少しひねっただけでは回さない（つまむ間に向きが揺れないように）
+    if (pinch.aOff) orb.az = pinch.az0 - (da - pinch.aOff) * 180 / Math.PI;   // 指を時計回りにひねると、街も時計回り
+  }
+  updateCamera();
+  if (top === 'oku' && os === 'rest') panBy(pinch.g0, T.m);   // 2 本の指の間にあった地面が、指についてくる
+}
+// 指を離した・取り消された時：2 本指の分と、2 本目の指の分はここで済ませる（true＝ほかは何もしない）
+function ptrEnd(id) {
+  const had = ptrs.delete(id);
+  if (pinch) { if (pinch.ids.includes(id)) { pinch = null; pinchAfter = ptrs.size > 0; } return true; }
+  if (pinchAfter) { if (!ptrs.size) pinchAfter = false; return true; }
+  return had && id !== prim;   // 2 本目の指（ドームを引いている間に置いた指など）
+}
 function act(h) {
   if (h.id === 'skStart') { startSk(); return; }   // 敷地に東京ドームを敷く（4e）
   if (h.id === 'actT') { ACT = !ACT; if (mjs.out && top !== 'nazoru') mjHome(); mjs.view = null; toast = { t0: clock, text: 'メジャー君の動き：' + (ACT ? '新しい動き' : '今までの動き') }; return; }
@@ -2176,7 +2283,10 @@ function act(h) {
   else if (h.id === 'sug') { if (os === 'rest') { notice = null; goStation(h.data); } }
 }
 uic.addEventListener('pointerdown', (e) => {
-  const p = pt(e); lastInput = clock; if (document.activeElement === qEl && !hitAt(p)) { qEl.blur(); cands = []; } if (!soundTried) { soundTried = true; SND.setSound(true); }
+  const p = pt(e); lastInput = clock; if (e.isPrimary) ptrs.clear(); ptrs.set(e.pointerId, p);   // 1 本目の指なら、取りこぼした指の印を捨てる
+  if (ptrs.size >= 2) { if (!pinch && !drag?.started) pinchStart(); try { uic.setPointerCapture(e.pointerId); } catch { /* 試しの指 */ } return; }   // 2 本目の指：つまむ・ひねる（ドームを引いている間は、何もしない）
+  prim = e.pointerId; pinchAfter = false;
+  if (document.activeElement === qEl && !hitAt(p)) { qEl.blur(); cands = []; } if (!soundTried) { soundTried = true; SND.setSound(true); }
   if (menu) { const k0 = menu.kind, m = hits.find((q) => q.menu && p.x > q.x && p.x < q.x + q.w && p.y > q.y && p.y < q.y + q.h); menu = null; down = null; if (m) act(m); else { const c = hitAt(p); if (c?.id === 'chip' && c.data !== k0) act(c); } return; }   // 一覧の外を押すと閉じる（ほかの札を押した時は、その一覧を開く）
   const rot = e.button === 2 || e.shiftKey || e.ctrlKey;   // 右ボタン・Shift・Ctrl で引くと、回す
   const h = hitAt(p); if (h && e.button !== 2) { act(h); down = null; return; }
@@ -2190,31 +2300,34 @@ uic.addEventListener('pointerdown', (e) => {
 });
 uic.addEventListener('contextmenu', (e) => e.preventDefault());   // 右ボタンは、回すのに使う
 uic.addEventListener('pointermove', (e) => {
-  const p = pt(e); mjs.ptr = p; mjs.ptrT = clock;
+  const p = pt(e);
+  if (ptrs.has(e.pointerId)) { ptrs.set(e.pointerId, p); if (pinch) { if (pinch.ids.includes(e.pointerId)) pinchMove(); return; } if (pinchAfter || e.pointerId !== prim) return; }
+  mjs.ptr = p; mjs.ptrT = clock;
   if (pull) { pull.x = p.x; pull.y = p.y; lastInput = clock; }
-  if (orbit && down) { const dx = p.x - down.x, dy = p.y - down.y; if (!orbit.started && Math.hypot(dx, dy) > 6) orbit.started = true;
+  if (orbit && down) { const dx = p.x - down.x, dy = p.y - down.y; if (!orbit.started && Math.hypot(dx, dy) > 6 * TAPK) orbit.started = true;
     if (orbit.started) { if (orbit.rot) { orb.az = orbit.az - dx * 0.3; orb.el = clamp(orbit.el + dy * 0.15, 28, 84); } else panBy(orbit.g0, p); lastInput = clock; } }
   if (top === 'nazoru') nzMove(p);
   if (drag && down) {
-    if (!drag.started && Math.hypot(p.x - down.x, p.y - down.y) > 8) { drag.started = true; if (place) pushTrace(); homeTrace(); os = 'drag'; place = null; picked = null; poked = []; setPokes([], 0, 0); counting = null; kick = 0.7; SND.latch(); }
+    if (!drag.started && Math.hypot(p.x - down.x, p.y - down.y) > 8 * TAPK) { drag.started = true; if (place) pushTrace(); homeTrace(); os = 'drag'; place = null; picked = null; poked = []; setPokes([], 0, 0); counting = null; kick = 0.7; SND.latch(); }
     if (drag.started) { const g = groundAt(p.x, p.y); let nx = g.x + drag.ox, nz = g.z + drag.oz; if (Wd.kind === 'town') { const d = Math.hypot(nx, nz); const lim = TG.dome ? Wd.lim : Math.max(60, 345 - RMAX); if (d > lim) { nx *= lim / d; nz *= lim / d; } } else { nx = clamp(nx, -Wd.lim, Wd.lim); nz = clamp(nz, -Wd.lim, Wd.lim); } pos.x = nx; pos.z = nz; lastInput = clock; }   // 読んだ街では、読んだ円（半径 350 m）からドームがはみ出さない所まで
   }
   uic.style.cursor = os === 'drag' || (orbit?.started && !orbit.rot) ? 'grabbing' : hitAt(p) ? 'pointer' : (top === 'furu' && fs === 'home' && inMascot(p)) || (top === 'oku' && os === 'rest' && p.y < L.by) ? 'grab' : 'default';
 });
 const release = (e) => {
+  if (ptrEnd(e.pointerId)) return;
   const p = pt(e); lastInput = clock;
   if (pull) { if (hitDome(p.x, p.y)) startShow(); else { retract = { t0: clock, ex: p.x, ey: p.y }; SND.zip(0.2); } pull = null; down = null; return; }
   if (drag?.started) { os = 'drop'; dropT = 0; drag = null; down = null; return; }
   if (orbit?.started) { orbit = null; down = null; return; }
   drag = null; orbit = null;
-  if (down && Math.hypot(p.x - down.x, p.y - down.y) < 10 && p.y < L.by) {
+  if (down && Math.hypot(p.x - down.x, p.y - down.y) < 10 * TAPK && p.y < L.by) {
     if (top === 'furu' && fs === 'home' && !autoShoot && !stillOf(unit) && hitDome(p.x, p.y)) { measured = true; autoShoot = { t0: clock, dur: 0.32 }; SND.click(8); }
     else if (top === 'oku' && os === 'rest') { const i = hitBuilding(p.x, p.y); picked = i >= 0 ? { i, t0: clock } : null; if (i >= 0) { SND.click(4); if (wm) { wm = null; mjHome(); } } }
     else if (top === 'nazoru') nzClick(p);
   }
   down = null;
 };
-uic.addEventListener('pointerup', release); uic.addEventListener('pointercancel', () => { if (pull) { retract = { t0: clock, ex: pull.x, ey: pull.y }; pull = null; } if (drag?.started) { os = 'drop'; dropT = 0; } drag = null; orbit = null; down = null; });
+uic.addEventListener('pointerup', release); uic.addEventListener('pointercancel', (e) => { if (ptrEnd(e.pointerId)) return; if (pull) { retract = { t0: clock, ex: pull.x, ey: pull.y }; pull = null; } if (drag?.started) { os = 'drop'; dropT = 0; } drag = null; orbit = null; down = null; });
 uic.addEventListener('wheel', (e) => {   // 輪を回すと、寄る・引く（置くでは、指している所へ向かって寄る）
   if (!atTown()) return; e.preventDefault(); orb.to = null; const z0 = orb.zoom; orb.zoom = clamp(orb.zoom * Math.exp(e.deltaY * 0.0013), 0.3, 2.4); zoomT = clock; lastInput = clock;
   if (top === 'oku' && os === 'rest' && orb.zoom !== z0) { const p = pt(e), g = groundAt(p.x, p.y), b = panTo ?? { x: camT.x, z: camT.z }, f = orb.zoom / z0, [x, z] = clampMap(g.x + (b.x - g.x) * f, g.z + (b.z - g.z) * f); panTo = { x, z }; }
@@ -2317,7 +2430,7 @@ function nzDown(p) { if (nz?.st === 'draw' && nz.pts.length >= 2 && inMascot(p))
 function nzMove(p) { if (nz?.st === 'draw') nz.hover = p.y < L.by ? groundAt(p.x, p.y) : null; }
 function nzClick(p) {
   if (nz?.st !== 'draw' || os !== 'rest') return; const g = groundAt(p.x, p.y), last = nz.pts[nz.pts.length - 1];
-  if (last && nz.pts.length >= 2) { const o = S3(last.x, 0.5, last.z); if (Math.hypot(o.x - p.x, o.y - p.y) < 13) { nzDone(); return; } }   // 最後の点をもう 1 回押すと「ここまで」
+  if (last && nz.pts.length >= 2) { const o = S3(last.x, 0.5, last.z); if (Math.hypot(o.x - p.x, o.y - p.y) < 13 * TAPK) { nzDone(); return; } }   // 最後の点をもう 1 回押すと「ここまで」
   nzAdd(g); SND.latch();
 }
 // テープの線（墨の縁＋黄）。P＝画面の点の列
@@ -2327,7 +2440,11 @@ function alongPath(pts, step, fn) {
   let acc = 0, next = step; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.z - a.z); if (d < 1e-6) continue;
     while (next <= acc + d) { const f = (next - acc) / d, q = S3(lerp(a.x, b.x, f), 0.6, lerp(a.z, b.z, f)), q2 = S3(lerp(a.x, b.x, f) + (b.x - a.x) / d, 0.6, lerp(a.z, b.z, f) + (b.z - a.z) / d), l = Math.hypot(q2.x - q.x, q2.y - q.y) || 1; fn(q, -(q2.y - q.y) / l, (q2.x - q.x) / l, next); next += step; } acc += d; }
 }
-function inkTag(x, y, parts, align = 'center') { let w = 0; for (const q of parts) { ui.font = q.font; w += ui.measureText(q.t).width; } const x0 = align === 'center' ? x - w / 2 - 10 : x; roundRect(x0, y, w + 20, 28, 4); ui.fillStyle = INK; ui.fill(); rich(parts, x0 + 10, y + 20, 'left', null); return w + 20; }
+function inkTag(x, y, parts, align = 'center') { let w = 0; for (const q of parts) { ui.font = q.font; w += ui.measureText(q.t).width; }
+  if (L.cmp && parts.length === 1 && w + 20 > W - 16) {   // 狭い画面：長い 1 行は折り返して、札を縦に伸ばす
+    const q = parts[0], ls = wrapText(q.t, q.font, W - 44), lh = parseFloat(q.font.match(/([\d.]+)px/)[1]) * 1.45, ws = ls.map((s) => { ui.font = q.font; return ui.measureText(s).width; }), bw = Math.max(...ws), x0 = clamp(align === 'center' ? x - bw / 2 - 10 : x, 8, W - bw - 28);
+    roundRect(x0, y, bw + 20, 28 + (ls.length - 1) * lh, 4); ui.fillStyle = INK; ui.fill(); ls.forEach((s, i) => rich([{ ...q, t: s }], x0 + 10, y + 20 + i * lh, 'left', null)); return bw + 20; }
+  const x0 = align === 'center' ? x - w / 2 - 10 : x; roundRect(x0, y, w + 20, 28, 4); ui.fillStyle = INK; ui.fill(); rich(parts, x0 + 10, y + 20, 'left', null); return w + 20; }
 function drawNazoru() {
   if (!nz) return;
   const pts = nz.pts, fadePath = shotMode ? 0 : nz.st === 'draw' || nz.st === 'len' ? 1 : 0.35;   // 保存する絵には、なぞった地図を載せない
@@ -2362,7 +2479,8 @@ function drawNazoruHead(hp, by) {
     if (!shotMode) inkTag(W / 2, L.headY + hp * 0.72, [{ t: 'メジャー君が、打った点を結んで測った（地面は平らとして）', font: jp(clamp(hp * 0.56, 11.5, 15), 700), fill: TAPE }]); return; }
   if (nz.st === 'draw') {
     if (!nz.pts.length) { rich([{ t: 'いつもの道を、なぞる。', font: jp(hp) }], W / 2, L.headY, 'center', halo); if (!shotMode) inkTag(W / 2, L.headY + hp * 0.62, [{ t: '地図を押すと、メジャー君がそこから測る（うちから駅まで、など）', font: jp(clamp(hp * 0.56, 11.5, 15), 700), fill: TAPE }]); }
-    else rich([{ t: 'いつもの道　', font: jp(hp) }, { t: fmt(nzShown()), font: num(hp * 1.6), fill: RED, dy: 2 }, { t: ' m', font: num(hp * 0.9, 600) }], W / 2, L.headY + 4, 'center', halo);
+    else { rich([{ t: 'いつもの道　', font: jp(hp) }, { t: fmt(nzShown()), font: num(hp * 1.6), fill: RED, dy: 2 }, { t: ' m', font: num(hp * 0.9, 600) }], W / 2, L.headY + 4, 'center', halo);
+      if (L.cmp && !shotMode) inkTag(W / 2, L.headY + hp * 0.85, [{ t: '道に沿って押していく。最後の点かメジャー君を押しても「ここまで」', font: jp(12, 700), fill: TAPE }]); }   // 狭い画面：帯に入らない使い方の一言
     return;
   }
   const t = clock - nz.t0, T = nz.T, txt = tsNum(nz.ratio);
@@ -2381,10 +2499,10 @@ function drawNazoruBand(gx0, by) {
     drawStationRow(x, by);
   } else if (nz?.st === 'draw') {
     x += button('nzDone', 'ここまで', x, by + 9, 30, nz.pts.length >= 2, null, 13, 14) + 6; x += button('nzUndo', '1 つ戻す', x, by + 9, 30, false, null, 13, 12) + 6; x += button('nzCancel', 'やめる', x, by + 9, 30, false, null, 13, 12) + 14;
-    rich([{ t: '道に沿って押していく。最後の点かメジャー君を押しても「ここまで」', font: jp(12, 700), fill: SUB }], x, by + 29, 'left', null);
+    if (!L.cmp) rich([{ t: '道に沿って押していく。最後の点かメジャー君を押しても「ここまで」', font: jp(12, 700), fill: SUB }], x, by + 29, 'left', null);   // 狭い画面では見出しの下に出す
   } else if (nz?.st === 'len') {
     x += button('nzGo', tShort() + 'に巻く', x, by + 9, 30, true, null, 13, 14) + 6; x += button('nzRedo', 'なぞり直す', x, by + 9, 30, false, null, 13, 12) + 14;
-    rich([{ t: '長さだけを、この端末に覚えた（場所は覚えない）', font: jp(12, 700), fill: SUB }], x, by + 29, 'left', null);
+    if (!L.cmp) rich([{ t: '長さだけを、この端末に覚えた（場所は覚えない）', font: jp(12, 700), fill: SUB }], x, by + 29, 'left', null);
   } else if (nz) { if (nz.st === 'result') x += button('nzRedo', 'なぞり直す', x, by + 9, 30, false, null, 13, 14) + 14; rich([{ t: 'いつもの道 ', font: jp(12, 700), fill: SUB }, { t: fmt(nz.L), font: num(20) }, { t: ' m', font: num(13, 600) }], x, by + 31, 'left', null); }
 }
 // ====== 9c. 結果を持ち帰る：文をコピー・絵を保存（設計図 3.6） ======
@@ -2449,4 +2567,5 @@ window.__proto = {
   slab: () => { const S = pile.slab; return S && { k0: S.k0, ts: +S.ts.toFixed(3), f: +S.f.toFixed(3), n: pile.n, T: Object.fromEntries(Object.entries(pile.T).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(2) : v])), nat: S.nat.map((N) => ({ k: N.k, enter: +N.enter0.toFixed(2), hop: +N.hop.toFixed(2), st: +N.st.toFixed(2), end: +N.end.toFixed(2) })), rest0: S.rest0, rest: S.rest.map((R) => +R.land.toFixed(2)), nLine: S.nLine, cut: S.cut }; },   // 板にして積む時の中身（確かめ用）
   info: () => ({ W, H, PR, top, fs, os, clock, ts: ts(), unit: { ...unit, ring: unit.ring ? unit.ring.length : null }, RATIO, NW, FRAC, pile: { n: pile.n, q: +pile.q.toFixed(3), c: +pile.c.toFixed(3), cols: pile.cols, want: +pile.want.toFixed(1), layers: pile.layers, topY: +pile.topY.toFixed(1), T: pile.T }, ROOF_P, WALLH, DH, RM: +RM.toFixed(1), PERIM: +PERIM.toFixed(1), shown, inside: inside.length, poked: poked.length, best, traces: traces.length, pending, tiles: Wd.tiles.size, mapK, solidK, pos: { ...pos }, layout: L }),
   S3, get bx() { return Wd.bx; }, get bz() { return Wd.bz; }, get bh() { return Wd.bh; }, get recs() { return Wd.recs; }, B, hits, get camera() { return camera; },
+  orb: () => ({ az: +orb.az.toFixed(2), el: +orb.el.toFixed(2), zoom: +orb.zoom.toFixed(3), camW: +camW.toFixed(1), panTo, pinch: pinch ? pinch.mode ?? 'wait' : null, pinchAfter, ptrs: ptrs.size }),   // 確かめ用：指 2 本で動いた所
 };
