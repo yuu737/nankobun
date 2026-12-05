@@ -27,7 +27,7 @@ PLATEAU 東京都文京区（2025 年度）の「東京ドームシティー」�
 - 住所・地名の検索は国土地理院の住所検索を使います（入れた字は国土地理院へ送られます）。施設名は出にくい事があります
 
 ## 出典・利用したもの
-- 「3D 都市モデル（Project PLATEAU）」（国土交通省）を加工して作成。東京都 文京区・千代田区（2025 年度、`data/city.json`）、東京都 墨田区・港区、名古屋市 中区（塔と城の LOD2、`data/towers.json`）、名古屋市 土地利用モデル（2022 年度、`data/parcels.json`）。全国の建築物は PLATEAU のデータカタログ（3D Tiles）からその場で読み込み。利用条件は CC BY 4.0 互換（https://www.mlit.go.jp/plateau/site-policy/）
+- 「3D 都市モデル（Project PLATEAU）」（国土交通省）を加工して作成。東京都 文京区・千代田区（2025 年度、`data/city.json`）、東京都 墨田区・港区・新宿区、京都市 下京区、名古屋市 中区、大阪市 中央区、姫路市、松本市（塔・城などの LOD2、`data/towers.json`）、名古屋市 土地利用モデル（2022 年度、`data/parcels.json`）。全国の建築物は PLATEAU のデータカタログ（3D Tiles）からその場で読み込み。利用条件は CC BY 4.0 互換（https://www.mlit.go.jp/plateau/site-policy/）
 - 「国土数値情報（鉄道データ）」2023 年版（国土交通省）を加工して作成（駅の位置、`data/stations.json`）。CC BY 4.0
 - 「国土数値情報（行政区域データ）」（国土交通省）を加工して作成（文京区の境、`data/ward_bunkyo.json`）。CC BY 4.0
 - 国土地理院：地理院タイル（地図）、住所検索・逆ジオコーダ

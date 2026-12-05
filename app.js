@@ -22,7 +22,8 @@ const UNAME = QS.get('uname') || null;   // 動画の撮影用（12-02）：選�
 const OLDFURU = QS.has('oldfuru');   // 見比べ用：今までの降らせる（端数の 1 軒を踏んで切る場面・見上げる回り込みあり）
 const PUSHV = QS.has('push');   // 見比べ用：降らせるの終わりに、最後の 1 軒をメジャー君が押し込む（11-29 昼の形）。既定は、止めずに降って着いたら数
 const DEV = QS.has('dev');      // 見比べ用の切り替えの字を画面に出す
-const GO = 0.8;                 // 選んだ・タブを押した後、動き出すまでの間（秒）。どこから来ても同じ
+const GO = 0.8;                 // 明示的な再生操作から動き出すまでの間（秒）
+const WAIT = 1e9;               // 選んだ直後は自動再生せず、待機画面で止める（右下の実行ボタンで開始）
 let ACT = QS.get('act') !== '0';   // メジャー君の新しい動き（体ごと場面に入る）。false＝今までの動き。見比べ用
 const rad = (d) => d * Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -607,7 +608,7 @@ function buildSlab() {
   pile.im.count = 0; pile.topY = HLOD; pile.fracPos = new THREE.Vector3(HOME.x, HLOD, HOME.z);
   S.gapS = undefined; pile.slab = S;
 }
-function setUnit(u, mode = top) { unit = u; if (u !== SAMPLE && u !== DOME_U && u !== CASTLE_U) lastU = u; buildHero(mode); buildPile(); }
+function setUnit(u, mode = top) { unit = u; if (u !== SAMPLE && u !== DOME_U && !u.towerU) lastU = u; buildHero(mode); buildPile(); }
 
 // ====== 4a. 測られる物を替える（設計図 3.8）：置いた街の建物を、東京ドームの代わりにする ======
 const tKey = (i) => 't:' + (Wd.kind === 'town' ? Wd.key + '#' + i : 'b' + i);
@@ -673,11 +674,11 @@ const getWard = () => (wardP ??= fetch('./data/ward_bunkyo.json').then((r) => r.
   return { key: 'ward:' + w.code, dome: false, ward: true, only: 'menseki', name: '文京区', label: '文京区', ring, ang: 0, h: 6, hb: 6, vol: A * 6, area: A, hSrc: '', tower: null, note: '区の境：国土数値情報（行政区域）' };
 }));
 function chooseWard() {   // 文京区を測りたい物にして、敷くの場面へ（ものさしは東京ドーム）
-  return getWard().then((T) => { if (fs === 'ret' || busy() || !atDome()) return false; if (top === 'nazoru') nzLeave(); tsumuClear(); top = 'menseki'; setTarget(T); if (unit !== DOME_U) setUnit(DOME_U, 'menseki'); farVeil = 1; startBlend(0.6); mensekiHome(0.6); return true; }).catch(() => false);
+  return getWard().then((T) => { if (fs === 'ret' || busy() || !atDome()) return false; if (top === 'nazoru') nzLeave(); tsumuClear(); top = 'menseki'; setTarget(T); if (unit !== DOME_U) setUnit(DOME_U, 'menseki'); farVeil = 1; startBlend(0.6); mensekiHome(WAIT); return true; }).catch(() => false);
 }
-function chooseTower(id) {   // 塔を測りたい物にして、積むの場面へ
+function chooseTower(id) {   // LOD2 の建物を測りたい物にして、積む（高さ）の待機画面へ
   return getTowers().then((d) => { if (!d[id] || fs === 'ret' || (atTown() && os !== 'rest')) return false; const T = towerTarget(id, d[id]);
-    if (atTown()) { nzLeave(); setTarget(T); enterFuru(null, 0.6, 'tsumu'); } else { mensekiClear(); setTarget(T); farVeil = 1; startBlend(0.6); tsumuHome(0.6); } return true; });
+    if (atTown()) { nzLeave(); setTarget(T); enterFuru(null, WAIT, 'tsumu'); } else { mensekiClear(); setTarget(T); farVeil = 1; startBlend(0.6); tsumuHome(WAIT); } return true; });
 }
 function setTarget(T) {
   if (T.key === TG.key) return false; if (T.only) T.prev = TG.only ? TG.prev : TG;   // 塔を出る時に戻す物
@@ -1058,7 +1059,7 @@ const atDome = () => top === 'furu' || top === 'tsumu' || top === 'menseki', atT
 function sceneHome(a) { if (top === 'tsumu') tsumuHome(a); else if (top === 'menseki') mensekiHome(a); else homeIntro(true, a); }   // 今のタブの、はじめの場面から
 // 降る：home（はじめ）/ show / result / ret（置くから戻る途中）
 let fs = 'home', tShow = 0, prevTs = -1, measured = false, landedPrev = 0, rushAcc = 0, rushT = 0, settled = 0, houseTs = -1, clearT0 = null;
-let intro = { t0: 0, m0: 2.3, m1: 2.75, m2: 3.4, hint0: 4.2, hint1: 7.7, auto: 8.0, first: true };
+let intro = { t0: 0, m0: 2.3, m1: 2.75, m2: 3.4, hint0: 4.2, hint1: 7.7, auto: QS.has('film') ? 8.0 : WAIT, first: true };
 let pull = null, retract = null, autoShoot = null, lidHook = new THREE.Vector3(), ret = null;
 // 置く：prep（山を片づけてふたを戻す）/ move（吊って運ぶ）/ rest / drag / drop
 let os = 'rest', move = null, drag = null, dropT = 0, prepT0 = 0, lastPlace = null;
@@ -1369,7 +1370,14 @@ let shotMode = FILM;   // 絵を保存する時：押す物（タブ・ボタン
 // 積む：見出し（問い → 数え上げ → 決まり → 答え）と、高さの札
 function drawTsumuHead(hp, haloC, by) {
   const q = [{ t: tName() + 'の高さは、' + uName() + ' ', font: jp(hp) }, { t: '何' + unit.ctr + '分？', font: jp(hp), fill: RED }];
-  if (!tm || fs === 'ret' || tm.st === 'home') { ui.globalAlpha = fs === 'ret' ? clamp((clock - ret.t0) / 0.5, 0, 1) : 1; rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1; return; }
+  if (!tm || fs === 'ret' || tm.st === 'home') {
+    ui.globalAlpha = fs === 'ret' ? clamp((clock - ret.t0) / 0.5, 0, 1) : 1; rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1;
+    if (tm && tm.st === 'home' && fs !== 'ret' && !shotMode && tm.auto > 2) {
+      const c = clock - tm.t0; if (c > 0.12) { ui.globalAlpha = clamp((c - 0.12) / 0.25, 0, 1); ui.font = jp(16); const lab = '積む ▶', w1 = ui.measureText(lab).width + 48, bx0 = Math.min(L.mx, cornerX()) - 16 - w1;
+        button('tsGo', lab, bx0, bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48, 48, true, null, 16, 24); ui.globalAlpha = 1; }
+    }
+    return;
+  }
   const t = clock - tm.t0, T = tm.T, txt = tsNum(tm.n);
   if (t < T.first) { ui.globalAlpha = 1 - clamp((t - T.first + 0.3) / 0.3, 0, 1); rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1; }
   else if (t < T.slam) { const px = hp * 2.5 * (1 + 0.16 * countPulse); rich([{ t: String(tm.landed), font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC); }
@@ -1389,7 +1397,14 @@ const msParts = () => (ms.n < 0.095 ? [uName() + ' の ', fmt(1 / ms.n), ' 分�
 const m2txt = (a) => (a >= 100 ? fmt(a) : a.toFixed(1));
 function drawMensekiHead(hp, haloC, by) {
   const q = [{ t: tName() + 'の面積は、' + uName() + ' ', font: jp(hp) }, { t: '何' + unit.ctr + '分？', font: jp(hp), fill: RED }];
-  if (!ms || fs === 'ret' || ms.st === 'home') { ui.globalAlpha = fs === 'ret' ? clamp((clock - ret.t0) / 0.5, 0, 1) : 1; rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1; return; }
+  if (!ms || fs === 'ret' || ms.st === 'home') {
+    ui.globalAlpha = fs === 'ret' ? clamp((clock - ret.t0) / 0.5, 0, 1) : 1; rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1;
+    if (ms && ms.st === 'home' && fs !== 'ret' && !shotMode && ms.auto > 2) {
+      const c = clock - ms.t0; if (c > 0.12) { ui.globalAlpha = clamp((c - 0.12) / 0.25, 0, 1); ui.font = jp(16); const lab = '敷く ▶', w1 = ui.measureText(lab).width + 48, bx0 = Math.min(L.mx, cornerX()) - 16 - w1;
+        button('msGo', lab, bx0, bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48, 48, true, null, 16, 24); ui.globalAlpha = 1; }
+    }
+    return;
+  }
   const t = clock - ms.t0, T = ms.T, small = ms.n < 0.095, txt = small ? fmt(1 / ms.n) : tsNum(ms.n), tail = small ? ' 分の 1' : ' ' + unit.ctr + '分';
   if (t < T.first) { ui.globalAlpha = 1 - clamp((t - T.first + 0.3) / 0.3, 0, 1); rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1; }
   else if (t < T.slam && ms.mode === 'tile') { const px = hp * 2.5 * (1 + 0.16 * countPulse), s = ms.n >= 10 ? fmt(Math.floor(ms.shown + 1e-6)) : ms.shown.toFixed(2); rich([{ t: s, font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC); }
@@ -1417,24 +1432,34 @@ function drawTsumu() {   // テープの上の札「高さ 54.8 m」（テープ
 }
 // ====== 7c. 選ぶ所：帯のすぐ上の左に「測りたい物」「ものさし」の札。押すと一覧（設計図_UI整理 2 章）。「おすすめの比べ」は、選ぶと自動で動く ======
 let menu = null, chipsSeen = 0, lastT = null, lastU = null, towerData = null; const cityT = {};
-let CASTLE_U = null;   // ものさしの名古屋城（12-02）：PLATEAU 名古屋市中区 LOD2 の天守閣（石垣を含む）。高さで比べる時だけ選べる
-getTowers().then((d) => { towerData = d; const c = d.nagoyajo; if (!c) return;
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c.tower), 3)); g.computeVertexNormals();
-  const xs = c.ring.map((q) => q[0]), zs = c.ring.map((q) => q[1]), A = ringArea(c.ring);
-  CASTLE_U = { key: 'castleU', name: '名古屋城', label: '名古屋城', ctr: '個', tag: '名古屋城', d: Math.max(...xs) - Math.min(...xs), w: Math.max(...zs) - Math.min(...zs), hh: c.h, h: c.h, hSrc: '名古屋城も PLATEAU の LOD2 の形（天守閣・石垣を含む）', area: A, vol: A * c.h, fl: 1, ring: null, geo: g, only: 'tsumu' };
-}).catch(() => {});
+const TOWER_IDS = ['skytree', 'tokyotower', 'tocho', 'kyototower', 'nagoyajo', 'osakajo', 'himejijo', 'matsumotojo'];
+const TOWER_U = {};
+let CASTLE_U = null;   // ものさしの LOD2 建物（名古屋城・大阪城・姫路城・松本城・京都タワー・東京都庁・東京タワー・スカイツリー）
+function ensureTowerUnits(d) {
+  if (!d) return;
+  towerData = d;
+  for (const id of TOWER_IDS) {
+    if (TOWER_U[id] || !d[id]) continue;
+    const c = d[id];
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c.tower), 3)); g.computeVertexNormals();
+    const xs = c.ring.map((q) => q[0]), zs = c.ring.map((q) => q[1]), A = ringArea(c.ring);
+    TOWER_U[id] = { key: 'twU:' + id, towerU: true, name: c.name, label: c.name, ctr: '個', tag: c.name, d: Math.max(...xs) - Math.min(...xs), w: Math.max(...zs) - Math.min(...zs), hh: c.h, h: c.h, hSrc: c.name + 'も PLATEAU の LOD2 の形', area: A, vol: A * c.h, fl: 1, ring: null, geo: g, only: 'tsumu' };
+  }
+  CASTLE_U = TOWER_U.nagoyajo ?? null;
+}
+getTowers().then(ensureTowerUnits).catch(() => {});
 const perimOf = (r) => r.reduce((a, q, i) => a + Math.hypot(r[(i + 1) % r.length][0] - q[0], r[(i + 1) % r.length][1] - q[1]), 0);
 const qtyOf = (o) => (top === 'tsumu' ? o.h.toFixed(1) + ' m' : top === 'menseki' ? fmt(o.area) + ' m²' : top === 'furu' ? (o.vol >= 1e5 ? (o.vol / 1e4).toFixed(1) + ' 万 m³' : fmt(o.vol) + ' m³') : top === 'oku' ? fmt(o.area) + ' m²' : o.ring ? '1 周 ' + fmt(perimOf(o.ring)) + ' m' : '');
 const PRESETS = [
   { t: '東京ドームの体積は、見本の家 何個分？', tab: 'furu', T: 'dome', U: 'sample' },
   { t: '東京ドームの面積は、見本の家 何個分？', tab: 'menseki', T: 'dome', U: 'sample' },
-  { t: '文京区役所の面積は、東京ドーム 何個分？', tab: 'menseki', T: 'b:文京区役所', U: 'dome' },
   { t: '文京区の面積は、東京ドーム 何個分？', tab: 'menseki', T: 'ward', U: 'dome' },
-  { t: '東京ドームの高さは、見本の家 何個分？', tab: 'tsumu', T: 'dome', U: 'sample' },
+  { t: '東京ドームの高さは、松本城 何個分？', tab: 'tsumu', T: 'dome', U: 'tw:matsumotojo' },
   { t: '東京スカイツリーの高さは、東京ドーム 何個分？', tab: 'tsumu', T: 'tw:skytree', U: 'dome' },
-  { t: '東京スカイツリーの高さは、見本の家 何個分？', tab: 'tsumu', T: 'tw:skytree', U: 'sample' },
-  { t: '東京スカイツリーの高さは、名古屋城 何個分？', tab: 'tsumu', T: 'tw:skytree', U: 'castle' },
-  { t: '東京タワーの高さは、東京ドーム 何個分？', tab: 'tsumu', T: 'tw:tokyotower', U: 'dome' },
+  { t: '東京スカイツリーの高さは、名古屋城 何個分？', tab: 'tsumu', T: 'tw:skytree', U: 'tw:nagoyajo' },
+  { t: '東京スカイツリーの高さは、姫路城 何個分？', tab: 'tsumu', T: 'tw:skytree', U: 'tw:himejijo' },
+  { t: '東京都庁の高さは、大阪城 何個分？', tab: 'tsumu', T: 'tw:tocho', U: 'tw:osakajo' },
+  { t: '東京タワーの高さは、京都タワー 何個分？', tab: 'tsumu', T: 'tw:tokyotower', U: 'tw:kyototower' },
   { t: '文京区役所の体積は、見本の家 何個分？', tab: 'furu', T: 'b:文京区役所', U: 'sample' },
   { t: '駅に東京ドームを置くと、建物は何棟入る？', tab: 'oku', T: 'dome', U: 'sample' },
 ];
@@ -1497,18 +1522,18 @@ function againButtons(againId, up, x1, oku = true) {
 }
 function menuRows() {
   const rows = [], k = menu.kind;
-  if (k === 'T') {   // いちばん上は「地図で選ぶ」（選ぶのは地図から。下は、すぐ戻せる物だけ）
+  if (k === 'T') {   // いちばん上は「地図で選ぶ」（選ぶのは地図から。下は、すぐ戻せる物と LOD2 建物）
     rows.push({ t: '地図で選ぶ（建物を押す）', id: 'mPick', data: 'T', main: true });
     if (!TG.dome || unit !== SAMPLE) rows.push({ t: 'はじめに戻す（東京ドーム × 見本の家）', id: 'mReset' });
     rows.push({ t: '東京ドーム', s: qtyOf(DOME_T), id: 'mT', data: DOME_T, cur: TG.dome });
-    if (top === 'tsumu' && towerData) for (const id of ['skytree', 'tokyotower', 'nagoyajo']) if (towerData[id]) rows.push({ t: towerData[id].name, s: towerData[id].h.toFixed(1) + ' m', id: 'mTower', data: id, cur: TG.key === 'tw:' + id });   // 塔は、高さで比べる時だけ
+    if (atDome() && towerData) for (const id of TOWER_IDS) if (towerData[id]) rows.push({ t: towerData[id].name, s: towerData[id].h.toFixed(1) + (top === 'tsumu' ? ' m' : ' m（高さ）'), id: 'mTower', data: id, cur: TG.key === 'tw:' + id });
     if (top === 'menseki') rows.push({ t: '文京区（区まるごと）', s: '11.3 km²', id: 'mWard', cur: !!TG.ward });   // 区は、面積で比べる時だけ
     if (lastT && !lastT.dome) rows.push({ t: lastT.name, s: qtyOf(lastT), id: 'mT', data: lastT, cur: TG.key === lastT.key });
   } else if (k === 'U') {
     rows.push({ t: '地図で選ぶ（建物を押す）', id: 'mPick', data: 'U', main: true });
     rows.push({ t: '見本の家（架空）', s: qtyOf(SAMPLE), id: 'mU', data: SAMPLE, cur: unit === SAMPLE });
     if (top === 'tsumu' || top === 'menseki') rows.push({ t: '東京ドーム', s: qtyOf(DOME_U), id: 'mU', data: DOME_U, cur: unit === DOME_U });   // ものさしの東京ドームは、高さと面積で
-    if (top === 'tsumu' && CASTLE_U) rows.push({ t: '名古屋城', s: qtyOf(CASTLE_U), id: 'mU', data: CASTLE_U, cur: unit === CASTLE_U });
+    if (atDome()) for (const id of TOWER_IDS) if (TOWER_U[id]) rows.push({ t: TOWER_U[id].name, s: TOWER_U[id].h.toFixed(1) + (top === 'tsumu' ? ' m' : ' m（高さ）'), id: 'mU', data: TOWER_U[id], cur: unit === TOWER_U[id] });
     if (lastU) rows.push({ t: lastU.label ?? lastU.name, s: qtyOf(lastU), id: 'mU', data: lastU, cur: unit.key === lastU.key });
   } else if (k === 'P') PRESETS.forEach((c, i) => rows.push({ t: c.t, id: 'mPreset', data: i }));
   return rows;
@@ -1518,18 +1543,18 @@ function drawMenu(by) {
   if (menu.kind === 'I') {   // 数え方と出典（帯の長い 1 行を、ここにまとめた）
     const lines = L.nar ? (L.credit ?? '').split(' ／ ').flatMap((t) => wrapText(t, jp(12, 700), W - 56)) : (L.credit ?? '').split(' ／ '); ui.font = jp(12, 700); let w = 260; for (const t of lines) w = Math.max(w, ui.measureText(t).width + 28); w = Math.min(w, W - 28); const h = lines.length * 22 + 16, y0 = by - 10 - h;
     roundRect(14, y0, w, h, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke(); ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.fillStyle = INK; lines.forEach((t, i) => ui.fillText(t, 28, y0 + 19 + i * 22, w - 28)); return; }
-  const rows = menuRows(), a = L['chip' + menu.kind] ?? { x: 14, y: by - CHIP_H - 12, w: 150 }, rh = 31; let w = Math.max(a.w, 200);
-  for (const r of rows) { ui.font = jp(13, 900); w = Math.max(w, ui.measureText(r.t).width + (r.s ? 124 : 44)); } if (L.nar) w = Math.min(w, W - 16);
-  const x = clamp(a.x, 8, W - w - 8), y0 = a.y - 20 - rows.length * rh;
+  const rows = menuRows(), a = L['chip' + menu.kind] ?? { x: 14, y: by - CHIP_H - 12, w: 150 }, rh = Math.min(31, Math.max(22, Math.floor((a.y - 34) / Math.max(1, rows.length)))), fsM = rh < 27 ? 12 : 13; let w = Math.max(a.w, 200);
+  for (const r of rows) { ui.font = jp(fsM, 900); w = Math.max(w, ui.measureText(r.t).width + (r.s ? 148 : 44)); } if (L.nar) w = Math.min(w, W - 16);
+  const x = clamp(a.x, 8, W - w - 8), y0 = Math.max(8, a.y - 16 - rows.length * rh);
   roundRect(x, y0, w, rows.length * rh, 6); ui.fillStyle = '#FFFFFF'; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
-  rows.forEach((r, i) => { const yy = y0 + i * rh; if (r.main) { roundRect(x + 3, yy + 3, w - 6, rh - 6, 4); ui.fillStyle = hov(x, yy, w, rh) ? '#3A3D42' : INK; ui.fill(); } else if (hov(x, yy, w, rh)) { roundRect(x + 3, yy + 3, w - 6, rh - 6, 4); ui.fillStyle = HOVER; ui.fill(); }
+  rows.forEach((r, i) => { const yy = y0 + i * rh; if (r.main) { roundRect(x + 3, yy + 2, w - 6, rh - 4, 4); ui.fillStyle = hov(x, yy, w, rh) ? '#3A3D42' : INK; ui.fill(); } else if (hov(x, yy, w, rh)) { roundRect(x + 3, yy + 2, w - 6, rh - 4, 4); ui.fillStyle = HOVER; ui.fill(); }
     if (r.cur) { ui.beginPath(); ui.arc(x + 13, yy + rh / 2, 3.5, 0, 7); ui.fillStyle = INK; ui.fill(); }
-    ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.font = jp(13, r.cur || r.main ? 900 : 700); ui.fillStyle = r.main ? '#FFFFFF' : INK; if (L.nar) ui.fillText(r.t, x + 24, yy + rh / 2 + 1, w - (r.s ? 104 : 34)); else ui.fillText(r.t, x + 24, yy + rh / 2 + 1);
-    if (r.s) { ui.textAlign = 'right'; ui.font = num(13, 600); ui.fillStyle = SUB; ui.fillText(r.s, x + w - 12, yy + rh / 2 + 1); }
+    ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.font = jp(fsM, r.cur || r.main ? 900 : 700); ui.fillStyle = r.main ? '#FFFFFF' : INK; if (L.nar) ui.fillText(r.t, x + 24, yy + rh / 2 + 1, w - (r.s ? 114 : 34)); else ui.fillText(r.t, x + 24, yy + rh / 2 + 1);
+    if (r.s) { ui.textAlign = 'right'; ui.font = num(fsM, 600); ui.fillStyle = SUB; ui.fillText(r.s, x + w - 12, yy + rh / 2 + 1); }
     hits.push({ id: r.id, x, y: yy, w, h: rh, data: r.data, menu: true }); });
 }
-// 一覧から選んだ時：今のタブのはじめの場面から（置くは、今ある場所に置き直して数え直す）
-function restartScene() { if (atTown()) { pos.y = 0; pos.tilt = 0; solidK = 0; land(true); } else sceneHome(GO); }
+// 一覧から選んだ時：今のタブの待機画面で止める（置くは、今ある場所に置き直して数え直す）
+function restartScene() { if (atTown()) { pos.y = 0; pos.tilt = 0; solidK = 0; land(true); } else sceneHome(WAIT); }
 // 見せ場が動いている間（結果まで飛ばせる間）
 function showRunning() {
   if (top === 'furu') return fs === 'show' && ts() > 0.9 && ts() < pile.T.slam - 0.3;   // 決まりの直前からは出さない（大きな数の横にボタンを残さない）
@@ -1548,11 +1573,13 @@ function skipShow() {
 }
 function applyT(T) { if (busy()) return; if (top === 'nazoru') nzLeave(); if (setTarget(T)) restartScene(); }
 function applyU(U) {
-  if (busy() || !atDome() || U === unit) return;
+  if (busy() || !atDome()) return;
+  if (U.only === 'tsumu' && top !== 'tsumu') { mensekiClear(); if (TG.only === 'menseki') setTarget(TG.prev ?? DOME_T); top = 'tsumu'; setUnit(U, 'tsumu'); farVeil = 1; startBlend(0.6); tsumuHome(WAIT); return; }
+  if (U === unit) return;
   setUnit(U, top); restartScene();
 }
 function resetAll() { if (busy()) return; if (top === 'nazoru') nzLeave(); const a = setTarget(DOME_T); if (unit !== SAMPLE) setUnit(SAMPLE, atTown() ? 'furu' : top); else if (!a) return; restartScene(); }
-// 地図で選ぶ：札から地図（置くの街）へ行き、建物を押して「測りたい物にする／ものさしにする」。東京ドームの前から来た時は、選んだらその場面へ戻って動き出す
+// 地図で選ぶ：札から地図（置くの街）へ行き、建物を押して「測りたい物にする／ものさしにする」。東京ドームの前から来た時は、選んだらその場面の待機画面へ戻る
 let pickRole = null;   // { role: 'T'|'U', from: 'furu'|'tsumu'|'menseki'|'nazoru'|null, keepT, keepU, nz }
 // 地図で選ぶだけの地図（12-01）：東京ドームの前・なぞるから来た時は、置くに替えない。ドームは置かず・数えず・最高も替えず、タブは来た所のまま。置くから来た時（from＝null）は今までどおり
 const pickView = () => top === 'oku' && !!pickRole?.from;
@@ -1567,25 +1594,25 @@ function goPick(role) {
 function pickBack(r, u = null) {   // 来た場面へ戻る（u＝新しいものさし）。戻れなければ false
   if (!r?.from) return false; if (r.keepT && r.role !== 'T') setTarget(r.keepT);
   if (r.from === 'nazoru') { land(false, true); if (r.role || !r.nz) enterNazoru(); else { top = 'nazoru'; nz = r.nz; } return true; }   // なぞる：ドームを元の所に置き直して戻る（やめた時は、なぞりかけのまま）
-  pickHome(); return enterFuru(u ?? (r.role !== 'U' ? r.keepU : null), GO, r.from);
+  pickHome(); return enterFuru(u ?? (r.role !== 'U' ? r.keepU : null), WAIT, r.from);
 }
-// おすすめの比べ：測りたい物・ものさし・タブを替えて、そのまま動き出す
+// おすすめの比べ：測りたい物・ものさし・タブを替えて待機画面へ（置くはそのまま駅へ）
 async function runPreset(i) {
   const c = PRESETS[i]; if (busy()) return; if (c.T === 'ward') { return void chooseWard(); } if (top === 'nazoru') nzLeave();
   let T = DOME_T;
-  if (c.T.startsWith('tw:')) { const d = await getTowers().catch(() => null); if (!d || busy()) return; T = towerTarget(c.T.slice(3), d[c.T.slice(3)]); }
-  else if (c.T.startsWith('b:')) { if (Wd !== city) { setWorld(city); pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; camT.set(HOME.x, 0, HOME.z); farVeil = 1; lastPlace = null; } const bi = B.findIndex((b) => b.name === c.T.slice(2)); if (bi >= 0) T = (cityT[bi] ??= targetFromBuilding(bi)) ?? DOME_T; }
-  const U = c.U === 'dome' ? DOME_U : c.U === 'castle' ? (CASTLE_U ?? SAMPLE) : SAMPLE;
+  if (c.T.startsWith('tw:') || c.U.startsWith('tw:') || c.U === 'castle') { const d = await getTowers().catch(() => null); if (!d || busy()) return; ensureTowerUnits(d); if (c.T.startsWith('tw:')) T = towerTarget(c.T.slice(3), d[c.T.slice(3)]); }
+  if (c.T.startsWith('b:')) { if (Wd !== city) { setWorld(city); pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; camT.set(HOME.x, 0, HOME.z); farVeil = 1; lastPlace = null; } const bi = B.findIndex((b) => b.name === c.T.slice(2)); if (bi >= 0) T = (cityT[bi] ??= targetFromBuilding(bi)) ?? DOME_T; }
+  const U = c.U === 'dome' ? DOME_U : c.U === 'castle' ? (CASTLE_U ?? SAMPLE) : c.U.startsWith('tw:') ? (TOWER_U[c.U.slice(3)] ?? SAMPLE) : SAMPLE;
   if (c.tab === 'oku') { if (unit.only) setUnit(SAMPLE, 'furu'); const ch = setTarget(T); if (atDome()) enterOku(!!firstDone); else if (ch) restartScene(); return; }
-  if (atTown()) { setTarget(T); enterFuru(U, 0.8, c.tab); return; }
-  if (c.tab === 'tsumu') { mensekiClear(); setTarget(T); if (unit !== U) setUnit(U, 'tsumu'); farVeil = 1; startBlend(0.6); tsumuHome(0.6); }
-  else if (c.tab === 'menseki') { tsumuClear(); top = 'menseki'; setTarget(T); if (unit !== U) setUnit(U, 'menseki'); farVeil = 1; startBlend(0.6); mensekiHome(0.6); }
-  else { tsumuClear(); mensekiClear(); top = 'furu'; setTarget(T); if (unit !== U) setUnit(U, 'furu'); else buildHero('furu'); startBlend(0.8); homeIntro(true, 0.9); }
+  if (atTown()) { setTarget(T); enterFuru(U, WAIT, c.tab); return; }
+  if (c.tab === 'tsumu') { mensekiClear(); setTarget(T); if (unit !== U) setUnit(U, 'tsumu'); farVeil = 1; startBlend(0.6); tsumuHome(WAIT); }
+  else if (c.tab === 'menseki') { tsumuClear(); top = 'menseki'; setTarget(T); if (unit !== U) setUnit(U, 'menseki'); farVeil = 1; startBlend(0.6); mensekiHome(WAIT); }
+  else { tsumuClear(); mensekiClear(); top = 'furu'; setTarget(T); if (unit !== U) setUnit(U, 'furu'); else buildHero('furu'); startBlend(0.8); homeIntro(true, WAIT); }
 }
 // ====== 7d. メジャー君の新しい動き（ACT）：体ごと場面に入る。向きは mejaa4.js の絵（後ろ＝登る、横＝走る、斜め＝運ばれる） ======
 function drawMj(MG, fy, p) {
   if (ACT && mjs.view && mjv) { const fly = mjs.view === 'q' && clock - (mjs.rotor ?? -9) < 0.1;
-    if (fly && mjs.sling) for (const q of mjs.sling) tapeStroke([{ x: MG.mcx, y: fy - MG.mh * 0.12 }, q], 4.5);   // 測りたい物を吊るテープ（体の下から、左右の縁へ）
+    if (fly && mjs.sling && !pickView()) for (const q of mjs.sling) tapeStroke([{ x: MG.mcx, y: fy - MG.mh * 0.12 }, q], 4.5);   // 測りたい物を吊るテープ（地図移動だけなら出さない）
     mjv.draw(ui, mjs.view, MG.mcx, fy, MG.mh, { facing: mjs.vflip ?? 1, squash: p.squash, walk: mjs.walk, tilt: mjs.vtilt || 0 });
     if (fly) drawRotor(MG, fy); }
   else { mj.draw(ui, MG.mcx, fy, MG.mh, p); drawLensNum(MG, fy); }
@@ -1779,7 +1806,7 @@ let carryX = null;
 function carryRide() {
   const lift = Math.min(pos.y, TOPH() * 0.35 + 6), g = { x: pos.x, y: pos.y + TOPH() * 0.98 + lift, z: pos.z }, sx = S3(g.x, g.y, g.z).x;
   _v.setFromMatrixColumn(camera.matrixWorld, 0); const rr = RM * 0.82, yr = pos.y + (TG.dome ? WALLH : TOPH());   // 吊る所：手前から見て左右の縁
-  mjs.rotor = clock; mjs.sling = lift > 1 && farVeil < 0.5 ? [S3(pos.x - _v.x * rr, yr, pos.z - _v.z * rr), S3(pos.x + _v.x * rr, yr, pos.z + _v.z * rr)].map((q) => ({ x: q.x, y: q.y })) : null;
+  mjs.rotor = clock; mjs.sling = !pickView() && lift > 1 && farVeil < 0.5 ? [S3(pos.x - _v.x * rr, yr, pos.z - _v.z * rr), S3(pos.x + _v.x * rr, yr, pos.z + _v.z * rr)].map((q) => ({ x: q.x, y: q.y })) : null;
   if (!mjs.out) { mjGo(g, -1); mjs.noStub = true; carryX = sx; } else if (!mjs.wFrom) mjs.wTo = g;
   const dx = sx - (carryX ?? sx); carryX = sx; mjs.view = 'q'; mjs.walk = null; if (Math.abs(dx) > 0.4) mjs.vflip = dx > 0 ? 1 : -1; mjs.vtilt = lerp(mjs.vtilt || 0, clamp(dx * 0.02, -0.25, 0.25), 0.2);
 }
@@ -1969,10 +1996,10 @@ function drawUI() {
       const a = clamp((t - T.ui) / 0.35, 0, 1), up = (1 - easeOut(a)) * 14; ui.globalAlpha = a; ui.font = jp(16);
       againButtons('again', up, Math.min(L.mx, cornerX()) - 16); ui.globalAlpha = 1;
     }
-    // はじめの場面：テープを引っぱる操作に気づかなくても始められるよう、右下に主のボタン（選んだ直後ですぐ動き出す時は出さない）
-    { const b0 = intro.first ? intro.m2 + 0.2 : 0.3, c = clock - intro.t0;
-      if (!sh && fs === 'home' && !shotMode && intro.auto > 2 && !autoShoot && !pull && !stillOf(unit) && c > b0) { ui.globalAlpha = clamp((c - b0) / 0.35, 0, 1); ui.font = jp(16); const w1 = ui.measureText('降らせる').width + 48, bx0 = Math.min(L.mx, cornerX()) - 16 - w1;
-        button('go', '降らせる', bx0, bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48, 48, true, null, 16, 24); ui.globalAlpha = 1; } }
+    // はじめの場面：テープを引っぱる操作に気づかなくても始められるよう、右下に主のボタン（選んだ直後の待機画面でもすぐ出す）
+    { const b0 = intro.first ? (FILM ? intro.m2 + 0.2 : 0.4) : 0.15, c = clock - intro.t0;
+      if (!sh && fs === 'home' && !shotMode && intro.auto > 2 && !autoShoot && !pull && !stillOf(unit) && c > b0) { ui.globalAlpha = clamp((c - b0) / 0.25, 0, 1); ui.font = jp(16); const lab = '降らせる ▶', w1 = ui.measureText(lab).width + 48, bx0 = Math.min(L.mx, cornerX()) - 16 - w1;
+        button('go', lab, bx0, bx0 < (L.chipsR ?? 0) + 12 ? by - CHIP_H - 12 - 24 - 48 : by - 14 - 48, 48, true, null, 16, 24); ui.globalAlpha = 1; } }
   } else if (top === 'tsumu') drawTsumuHead(hp, haloC, by);
   else if (top === 'menseki') drawMensekiHead(hp, haloC, by);
   else if (top === 'nazoru') drawNazoruHead(hp, by);
@@ -2072,7 +2099,7 @@ function startShow() {
   let bd = Infinity; for (const p of RING) { const s = S3(HOME.x + p[0], WALLH + 1, HOME.z + p[1]), d = Math.hypot(s.x - L.tail.x, s.y - L.tail.y); if (d < bd) { bd = d; lidHook.set(p[0], 0.5, p[1]); } }
 }
 // はじめの場面へ。途中で測りたい物・ものさしを替えた時も、メジャー君は帯へ戻してから
-function homeIntro(short, autoAt) { rideK = null; mjHome(); mjs.line = null; solidK = 1; if (pile?.slab) { const S = pile.slab; S.gapS = undefined; if (S.mold) { slabG.remove(S.mold); S.mold.geometry.dispose(); S.mold.material.dispose(); S.mold = null; } } fs = 'home'; measured = false; intro = short ? { t0: clock, m0: 0.5, m1: 0.95, m2: 1.5, hint0: 1.9, hint1: 1.9 + 3.5, auto: autoAt ?? 8, first: false } : { t0: clock, m0: 2.3, m1: 2.75, m2: 3.4, hint0: 4.2, hint1: 7.7, auto: 8.0, first: true }; lastInput = clock; poseLid(0); fracG.visible = false; pile.im.instanceMatrix.array.fill(0); pile.im.instanceMatrix.needsUpdate = true; settled = 0; houseTs = -1; hero.visible = true; pull = retract = autoShoot = null; toast = null; }
+function homeIntro(short, autoAt) { rideK = null; mjHome(); mjs.line = null; solidK = 1; if (pile?.slab) { const S = pile.slab; S.gapS = undefined; if (S.mold) { slabG.remove(S.mold); S.mold.geometry.dispose(); S.mold.material.dispose(); S.mold = null; } } fs = 'home'; measured = false; intro = short ? { t0: clock, m0: 0.5, m1: 0.95, m2: 1.5, hint0: 1.9, hint1: 1.9 + 3.5, auto: autoAt ?? WAIT, first: false } : { t0: clock, m0: 2.3, m1: 2.75, m2: 3.4, hint0: 4.2, hint1: 7.7, auto: autoAt ?? (FILM ? 8.0 : WAIT), first: true }; lastInput = clock; poseLid(0); fracG.visible = false; pile.im.instanceMatrix.array.fill(0); pile.im.instanceMatrix.needsUpdate = true; settled = 0; houseTs = -1; hero.visible = true; pull = retract = autoShoot = null; toast = null; }
 // 置く → 降る：東京ドームを本物の場所へ戻して、（選んだ物で）降らせる
 function enterFuru(u, autoAt, mode = 'furu') {   // mode＝'furu'（降らせる）か 'tsumu'（積む）。どちらも東京ドームの前
   if (wm) { wm = null; mjHome(); } pickRole = null;   // 地図で選んでいた時も、ここで終わり
@@ -2182,7 +2209,7 @@ function step(dt) {
       const r = ret, k = clamp((clock - r.t0) / (r.far ? 1.05 : 0.35), 0, 1), e = ease(k);
       pos.x = lerp(r.from.x, HOME.x, e); pos.z = lerp(r.from.z, HOME.z, e); pos.y = lerp(r.from.y, 0, e) + (r.far ? Math.sin(Math.PI * k) * 80 * SO : 0); pos.tilt = 0; solidK = lerp(r.k0, 1, ease(clamp((k - 0.35) / 0.6, 0, 1)));
       if (r.far) { const hk = S3(pos.x, pos.y + TOPH() + 3, pos.z); Object.assign(tape, { on: true, ex: hk.x, ey: hk.y }); }
-      if (k >= 1) { pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; solidK = 1; if (r.far) { landFlash = 1; SND.thump(0.9); kick = 1; } if (top === 'tsumu') { farVeil = 1; tsumuHome(r.autoAt ?? 1); } else if (top === 'menseki') { farVeil = 1; mensekiHome(r.autoAt ?? GO); } else homeIntro(true, r.autoAt); }
+      if (k >= 1) { pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; solidK = 1; if (r.far) { landFlash = 1; SND.thump(0.9); kick = 1; } if (top === 'tsumu') { farVeil = 1; tsumuHome(r.autoAt ?? WAIT); } else if (top === 'menseki') { farVeil = 1; mensekiHome(r.autoAt ?? WAIT); } else homeIntro(true, r.autoAt ?? WAIT); }
     } else if (top === 'tsumu') tsumuStep();
     else if (top === 'menseki') mensekiStep();
     else if (fs === 'home') {
@@ -2248,7 +2275,7 @@ function step(dt) {
         pos.y = HL * (1 - easeIn((td - 0.5) / 0.95));
         if (td >= 1.45) { far = null; if (pickView()) { os = 'rest'; pos.y = 0; pos.tilt = 0; unplace(); mjHome(); if (Wd.kind === 'town') lastPlace = { st: Wd.st }; } else { land(true); if (!firstDone) firstDone = clock; } }   // 地図で選ぶだけの間は、着いても置かない・数えない
       }
-      if (os === 'far' && ACT && mjv) carryRide(); else if (os === 'far') { const hk = S3(pos.x, pos.y + TOPH() + 3, pos.z), k = easeOut(t / a); Object.assign(tape, { on: true, ex: lerp(L.tail.x, clamp(hk.x, -100, W + 100), k), ey: lerp(L.tail.y, clamp(hk.y, -200, H), k) }); }
+      if (os === 'far' && ACT && mjv) carryRide(); else if (os === 'far' && !pickView()) { const hk = S3(pos.x, pos.y + TOPH() + 3, pos.z), k = easeOut(t / a); Object.assign(tape, { on: true, ex: lerp(L.tail.x, clamp(hk.x, -100, W + 100), k), ey: lerp(L.tail.y, clamp(hk.y, -200, H), k) }); }
     } else farVeil = Math.max(0, farVeil - dt / 0.5);
     if (os === 'drag') { pos.y = lerp(pos.y, 16, 1 - Math.exp(-dt * 14)); const list = insideAt(pos.x, pos.z); if (list.length !== inside.length) { SND.click(list.length % 40); pulse = Math.max(pulse, 0.35); } setInside(list, false); shown = list.length; }
     if (os === 'drop') { dropT += dt; pos.y = 16 * (1 - easeIn(dropT / 0.2)); if (dropT >= 0.2) land(false); }
@@ -2352,28 +2379,30 @@ function act(h) {
     if (r?.from) { if (h.id === 'tab_' + r.from) { r.role = null; pickBack(r); return; }   // 地図で選ぶだけの間に、来たタブを押した：やめると同じ
       if (h.id === 'tab_oku' || h.id === 'tab_nazoru') { land(false, true); if (!firstDone) firstDone = clock; } else pickHome(); } }   // ほかのタブ：置く・なぞるは見ている所にドームを置いてから、東京ドームの前へは飛ばずに
   if (h.id === 'pickCancel') { const r = pickRole; pickRole = null; picked = null; if (r) r.role = null; pickBack(r); return; }   // やめる：来た場面へ、前の物のまま戻る
-  if (h.id === 'pickU') { if (top !== 'oku' || os !== 'rest') return; const r = pickRole, u = picked?.u ?? unitFromBuilding(h.data); pickRole = null; if (!(r?.from ? pickBack(r, u) : enterFuru(u, GO))) pickRole = r; return; } if (h.id === 'mPreset') return void runPreset(h.data);
-  if (TG.only === 'tsumu' && (h.id === 'toOku' || (h.id.startsWith('tab_') && h.id !== 'tab_tsumu'))) { if (fs === 'ret') return; setTarget(TG.prev ?? DOME_T); toast = { t0: clock, text: '塔は高さで比べます。測りたい物を' + tShort() + 'に戻した' }; }
+  if (h.id === 'pickU') { if (top !== 'oku' || os !== 'rest') return; const r = pickRole, u = picked?.u ?? unitFromBuilding(h.data); pickRole = null; if (!(r?.from ? pickBack(r, u) : enterFuru(u, WAIT))) pickRole = r; return; } if (h.id === 'mPreset') return void runPreset(h.data);
+  if (TG.only === 'tsumu' && (h.id === 'toOku' || (h.id.startsWith('tab_') && h.id !== 'tab_tsumu'))) { if (fs === 'ret') return; setTarget(TG.prev ?? DOME_T); toast = { t0: clock, text: 'LOD2 の建物は高さで比べます。測りたい物を' + tShort() + 'に戻した' }; }
   if (TG.only === 'menseki' && (h.id === 'toOku' || (h.id.startsWith('tab_') && h.id !== 'tab_menseki'))) { if (fs === 'ret') return; setTarget(TG.prev ?? DOME_T); toast = { t0: clock, text: '区まるごとは面積で比べます。測りたい物を' + tShort() + 'に戻した' }; }
-  if (unit.only === 'tsumu' && (h.id === 'toOku' || (h.id.startsWith('tab_') && h.id !== 'tab_tsumu' && !(h.id === 'tab_menseki' && unit === DOME_U)))) { if (fs === 'ret') return; setUnit(SAMPLE, 'furu'); }   // ものさしの東京ドームも、高さで比べる時だけ
-  // タブを押したら、その量の答えが出る：どのタブも同じ間（GO）で動き出す（前は、降らせるだけ 8 秒待ってから勝手に始まっていた）
-  if (h.id === 'tab_furu') { if (atTown()) { if (os === 'rest') { nzLeave(); enterFuru(null, GO); } } else if (top !== 'furu' && fs !== 'ret') { tsumuClear(); mensekiClear(); top = 'furu'; buildHero('furu'); startBlend(1.0); homeIntro(true, GO); } }
-  else if (h.id === 'tab_tsumu') { if (atTown()) { if (os === 'rest') { nzLeave(); enterFuru(null, GO, 'tsumu'); } } else if (top !== 'tsumu' && fs !== 'ret') { mensekiClear(); farVeil = 1; startBlend(1.0); tsumuHome(GO); } }
-  else if (h.id === 'tab_menseki') { if (atTown()) { if (os === 'rest') { nzLeave(); enterFuru(null, GO, 'menseki'); } } else if (top !== 'menseki' && fs !== 'ret') { tsumuClear(); farVeil = 1; startBlend(1.0); mensekiHome(GO); } }
+  if (unit.only === 'tsumu' && (h.id === 'toOku' || (h.id.startsWith('tab_') && h.id !== 'tab_tsumu' && !(h.id === 'tab_menseki' && unit === DOME_U)))) { if (fs === 'ret') return; setUnit(SAMPLE, 'furu'); }   // LOD2・東京ドームのものさしは、対象タブ以外へ移る時に戻す
+  // タブを押したときは待機画面で止め、右下の実行ボタン（降らせる ▶ / 敷く ▶ / 積む ▶）で開始する
+  if (h.id === 'tab_furu') { if (atTown()) { if (os === 'rest') { nzLeave(); enterFuru(null, WAIT); } } else if (top !== 'furu' && fs !== 'ret') { tsumuClear(); mensekiClear(); top = 'furu'; buildHero('furu'); startBlend(1.0); homeIntro(true, WAIT); } }
+  else if (h.id === 'tab_tsumu') { if (atTown()) { if (os === 'rest') { nzLeave(); enterFuru(null, WAIT, 'tsumu'); } } else if (top !== 'tsumu' && fs !== 'ret') { mensekiClear(); farVeil = 1; startBlend(1.0); tsumuHome(WAIT); } }
+  else if (h.id === 'tab_menseki') { if (atTown()) { if (os === 'rest') { nzLeave(); enterFuru(null, WAIT, 'menseki'); } } else if (top !== 'menseki' && fs !== 'ret') { tsumuClear(); farVeil = 1; startBlend(1.0); mensekiHome(WAIT); } }
+  else if (h.id === 'msGo') { if (top === 'menseki' && ms?.st === 'home') { ms.st = 'show'; ms.t0 = clock; ms.prev = -1e-6; SND.click(8); } }
+  else if (h.id === 'tsGo') { if (top === 'tsumu' && tm?.st === 'home') { tm.st = 'show'; tm.t0 = clock; tm.prev = -1e-6; SND.click(8); } }
   else if (h.id === 'msAgain') { mjHome(); mensekiHome(0.45); }
   else if (h.id === 'tab_oku' || h.id === 'toOku') { if (top === 'nazoru') nzLeave(); else if (atDome() && fs !== 'ret') enterOku(!!firstDone); }
   else if (h.id === 'tab_nazoru') { if (top === 'oku') { if (os === 'rest') enterNazoru(); } else if (atDome() && fs !== 'ret') { enterOku(true); enterNazoru(); } }
   else if (h.id === 'tsAgain') { mjHome(); tsumuHome(0.45); }
-  else if (h.id === 'toSample') { setUnit(SAMPLE, top); sceneHome(GO); }
+  else if (h.id === 'toSample') { setUnit(SAMPLE, top); sceneHome(WAIT); }
   else if (h.id === 'stack') enterFuru(picked?.u ?? unitFromBuilding(h.data), GO, 'tsumu');
   else if (h.id === 'shiku') enterFuru(picked?.u ?? unitFromBuilding(h.data), GO, 'menseki');
   else if (h.id === 'trace') enterNazoru({ x: Wd.bx[h.data], z: Wd.bz[h.data] });
   else if (h.id === 'target') {   // この建物を、東京ドームの代わりに測りたい物にする（その場に置いて、数え直す）
     if (top !== 'oku' || os !== 'rest') return; const T = targetFromBuilding(h.data); if (!T) { toast = { t0: clock, text: 'この建物は、小さすぎるか形が読めないので測れません' }; return; }
-    const r = pickRole; pickRole = null; if (r?.from) { setTarget(T); picked = null; pickBack(r); return; }   // 東京ドームの前から選びに来た時は、その場面へ戻って、新しい測りたい物で動き出す
+    const r = pickRole; pickRole = null; if (r?.from) { setTarget(T); picked = null; pickBack(r); return; }   // 東京ドームの前から選びに来た時は、その場面の待機画面へ戻る
     if (setTarget(T)) { pos.x = T.at.x; pos.z = T.at.z; pos.y = 0; pos.tilt = 0; solidK = 0; land(false, true); place.self = true; landFlash = 1; kick = 1; SND.thump(0.8); if (!firstDone) firstDone = clock; mjDo('surprise', { from: 0.25, dur: 1.1 }); mjSay(LINES.target(tShort())); }
   }
-  else if (h.id === 'targetBack') { if (atDome() ? fs === 'ret' : os !== 'rest') return; if (top === 'nazoru') nzLeave(); setTarget(DOME_T); if (atTown()) { pos.y = 0; pos.tilt = 0; solidK = 0; land(true); } else sceneHome(GO); }
+  else if (h.id === 'targetBack') { if (atDome() ? fs === 'ret' : os !== 'rest') return; if (top === 'nazoru') nzLeave(); setTarget(DOME_T); if (atTown()) { pos.y = 0; pos.tilt = 0; solidK = 0; land(true); } else sceneHome(WAIT); }
   else if (h.id === 'card') { /* 札の上は押しても何もしない */ }
   else if (h.id === 'orbReset') { orb.az = ((orb.az % 360) + 360) % 360; orb.to = true; panTo = null; }
   else if (h.id.startsWith('nz')) nzAct(h.id);
