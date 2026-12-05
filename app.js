@@ -413,11 +413,12 @@ let unit = SAMPLE, RATIO = DVOL / unit.vol, NW = Math.floor(RATIO + 1e-9), FRAC 
 const HOUSE_AZ = 246, HOUSE_R = 196;
 const housePos = new THREE.Vector3(HOME.x + Math.sin(rad(HOUSE_AZ)) * HOUSE_R, 0.15, HOME.z - Math.cos(rad(HOUSE_AZ)) * HOUSE_R);
 const hero = new THREE.Group(); hero.position.copy(housePos); hero.rotation.y = rad(-38); scene.add(hero);
+const bigRuler = () => unit.hh > TOPH() * 0.5 || Math.max(unit.d, unit.w) > RM * 0.5;   // 12-05：手前に立てると、測りたい物を隠す大きさのものさし
 function buildHero(mode = top) {
   buildShape(mode);
   for (const m of [...hero.children]) { hero.remove(m); m.traverse((o) => o.geometry?.dispose()); } ovGlass = [];
   { const half = Math.max(unit.d, unit.w) / 2, R = mode === 'tsumu' ? (TG.clearR ?? RM) + 34 * SR + half * 1.15 : Math.max(HOUSE_R * SR, RM + 44 * SR + half * 1.1);   // 大きい建物でも東京ドームと重ならない所に立てる。積む時は横に寄せる
-    const haz = mode !== 'tsumu' && ((mode === 'furu' && (stillOf(unit)?.why === 'tall' || overOf(unit))) || (!TG.dome && half * 2 > RM * 0.2)) ? HOUSE_AZ - 80 : HOUSE_AZ;   // 屋根より背の高い物（降らせる絵を出さない時）も、手前に立てると測りたい物を隠すので横へ。その間、まわりの街は出さない（下の city.mesh.visible）   // 同じくらいの大きさの時は、手前ではなく横に立てる（測られる物を隠さない）
+    const haz = mode !== 'tsumu' && ((mode === 'furu' && (stillOf(unit)?.why === 'tall' || overOf(unit) || bigRuler())) || (!TG.dome && half * 2 > RM * 0.2)) ? HOUSE_AZ - 80 : HOUSE_AZ;   // 屋根より背の高い物（降らせる絵を出さない時）も、手前に立てると測りたい物を隠すので横へ。その間、まわりの街は出さない（下の city.mesh.visible）   // 同じくらいの大きさの時は、手前ではなく横に立てる（測られる物を隠さない）
     housePos.set(HOME.x + Math.sin(rad(haz)) * R, 0.15, HOME.z - Math.cos(rad(haz)) * R); hero.position.copy(housePos); }
   hero.userData.ov = null;
   if (mode === 'tsumu') { const m = new THREE.Mesh(pillarGeo(238), yellow); m.castShadow = true; hero.add(m); return; }
@@ -429,6 +430,7 @@ function buildHero(mode = top) {
     const gl = full.clone(); idAttr(full, 238 / 255); idAttr(gl, 235 / 255); const f = new THREE.Mesh(full, yellow), w = new THREE.Group(), wm = new THREE.Mesh(gl, glassM), we = new THREE.LineSegments(new THREE.EdgesGeometry(gl, 28), glassLineM); w.add(wm, we); f.position.y = w.position.y = y0; f.castShadow = true; hero.add(f, w);
     ovGlass = [wm, we];   // 入れ物は線の絵（G）に入れない（中の黄色と、押し込まれる物の輪郭が見えるように）。縁は自前の線で描く
     hero.userData.ov = { full: f, lo: a, up: b, glass: w }; ovHero(overOf(unit) ? 'home' : 'still'); };
+  if (unit.geo && part && unit.fp) { split(plateGeo(unit.fp, 0, unit.hh, 238)); const H = hero.userData.ov; H.full.geometry.dispose(); H.full.geometry = unit.geo.clone(); idAttr(H.full.geometry, 238 / 255); return; }   // 12-05：塔・城のものさしは、入れ物を PLATEAU の箱（足元 × 高さ。体積もこの箱）にする。はじめの 1 個は本物の形
   if (unit.geo) { if (part) return split(unit.geo.clone()); const m = new THREE.Mesh(unit.geo.clone(), yellow); m.castShadow = true; hero.add(m); return; }
   const fl = unit.fl <= 10 ? Math.max(1, unit.fl) : 1, ys = []; for (let k = 0; k <= fl; k++) ys.push(unit.hh * k / fl);
   const o = { pos: [], nor: [], ids: [], bids: [] }, ring = unit.ring ?? [[-unit.d / 2, -unit.w / 2], [unit.d / 2, -unit.w / 2], [unit.d / 2, unit.w / 2], [-unit.d / 2, unit.w / 2]];
@@ -648,8 +650,8 @@ function stillOf(u) {
   const v = why ? { why, r } : null; fitMemo = { k, v }; return v;
 }
 const volTxt = (v) => (v >= 1e5 ? (v / 1e4).toFixed(1) + ' 万' : fmt(v));
-// 見出しの「ものさし ○○ 軒分。」の 3 つの部分（前の字・数・後ろの字）。ごく小さい時は「○ 分の 1」
-function stillParts(s) { return s.r < 0.095 ? [uName() + ' の ', fmt(1 / s.r), ' 分の 1。'] : [uName() + (s.why === 'many' ? ' 約 ' : ' '), s.why === 'many' ? fmt(s.r) : tsNum(s.r), ' ' + unit.ctr + '分。']; }
+// 見出しの「ものさし ○○ 個分。」の 3 つの部分（前の字・数・後ろの字）。ごく小さい時も「0.036 個分」（問いが「何個分？」なので）
+function stillParts(s) { return [uName() + (s.why === 'many' ? ' 約 ' : ' '), s.why === 'many' ? fmt(s.r) : tsNum(s.r), ' ' + unit.ctr + '分。']; }
 function stillSub(s) {
   const why = s.why === 'big' ? (s.r < 1 ? uName() + 'の方が大きいので、1 ' + unit.ctr + 'のうち届く所まで黄色にした' : uName() + 'の足元の方が広いので、中には入れずに比べた') : s.why === 'many' ? '数が多すぎるので、降らせる絵は出していない' : s.why === 'tall' ? uName() + 'は背が高く、' + tShort() + 'から突き出るので、降らせる絵は出していない' : '形が合わず並ばないので、降らせる絵は出していない';
   return '体積 ' + volTxt(DVOL) + ' ÷ ' + volTxt(unit.vol) + ' m³。' + why;
@@ -678,7 +680,7 @@ function ovBuild(s) {
   T.slam = T.st1 + 0.15; T.off = T.slam + 0.1; T.look0 = T.slam + 0.4; T.mark = T.slam + 0.6; T.res0 = T.slam + 1.6; T.back = T.res0 + 0.25; T.res1 = T.res0 + 0.9; T.ui = T.res0 + 0.95;
   ov = { r: s.r, part: clamp(s.r, 0.004, 0.996), fit, rim, up, TH, phi: hero.rotation.y + TG.ang, T, small: s.r < 0.095, side: null };
 }
-const ovTxt = () => (ov.small ? '1/' + fmt(1 / ov.r) : tsNum(ov.r));
+const ovTxt = () => tsNum(ov.r);
 function ovStep(t, p) {
   const O = ov, T = O.T, ev = (te, fn) => { if (p < te && t >= te) fn(); }, Hp = housePos;
   // 測りたい物：吊り上げる → 入れ物の上へ運ぶ（向きと口の大きさを合わせる）→ 口に置く → 踏まれて入れ物へ入っていく → （見えない）→ 元の所に戻る
@@ -703,12 +705,18 @@ function ovStep(t, p) {
   if (t >= T.jump && t < T.off && mjs.out && !mjs.wFrom) mjs.wTo = { x: Hp.x, y: Math.max(topY, O.rim), z: Hp.z };
   if (t >= T.st0 && t < T.st1) kick = Math.max(kick, 0.55 + 0.45 * Math.sin((t - T.st0) * 30));
   ev(T.st0, () => SND.squeeze()); ev(T.st0 + (T.st1 - T.st0) * 0.5, () => SND.squeeze());
-  if (!O.small) { const n = Math.floor(O.r * fk * 20 + 1e-6), n0 = O.cnt ?? 0; if (n > n0 && t < T.slam) { SND.koto(n % 40, 0.5); countPulse = Math.max(countPulse, 0.5); } O.cnt = n; }
+  { const n = Math.floor(fk * 20 + 1e-6), n0 = O.cnt ?? 0; if (n > n0 && t < T.slam) { SND.koto(n % 40, 0.5); countPulse = Math.max(countPulse, 0.5); } O.cnt = n; }
   ev(T.slam, () => { SND.don(); kick = 1; mjDo('surprise', { from: 0.25, dur: 1.3 }); });
-  ev(T.off, () => { _v.setFromMatrixColumn(camera.matrixWorld, 0); const e = Math.max(unit.d, unit.w) * 0.62 + 6 * SR; O.side = { x: Hp.x + _v.x * e, y: 0, z: Hp.z + _v.z * e }; O.far = { x: Hp.x - _v.x * Math.max(unit.d, unit.w) * 0.5, z: Hp.z - _v.z * Math.max(unit.d, unit.w) * 0.5 }; mjGo(O.side, -1); mjs.noStub = true; mjs.hopH = 48; });
-  if (t >= T.mark && O.far) { const c = S3(O.far.x, O.rim * O.part, O.far.z), k = easeOut(clamp((t - T.mark) / 0.3, 0, 1)); Object.assign(tape, { on: true, ex: lerp(L.tail.x, c.x, k), ey: lerp(L.tail.y, c.y, k) }); O.markP = k >= 1 ? c : null; }
+  // 押し込んだら、画面の右の縁へ跳び、たまった高さに合わせて横からテープを張る（積むと同じ。地面から斜めに張ると、高さの印に見えない）。答えのボタンが出る前に巻き戻し、赤い線と札だけ残す
+  ev(T.off, () => { _v.setFromMatrixColumn(camera.matrixWorld, 0); const e = Math.max(unit.d, unit.w) * 0.5; O.far = { x: Hp.x - _v.x * e, z: Hp.z - _v.z * e }; O.near = { x: Hp.x + _v.x * e, z: Hp.z + _v.z * e }; mjHome(); });
+  const lv = O.rim * O.part;
+  if (O.far && t >= T.off + 0.3 && t < T.ui) { const A = S3(O.near.x, lv, O.near.z), mh = L.mh * 0.82, sy = clamp(A.y + (L.tailR ?? 0.45) * mh, L.headY + L.headPx * 2.6 + mh, L.by - 8); if (!O.perch) { mjPerch({ x: W - mh * 0.2, y: sy }, mh); mjs.noStub = true; O.perch = true; } else if (mjs.sp) mjs.sp.y = sy; }
+  if (O.perch && t >= T.ui) { mjHome(); O.perch = false; }
+  if (O.far && t >= T.mark && t < T.ui) { const c = S3(O.far.x, lv, O.far.z), k = easeOut(clamp((t - T.mark) / 0.3, 0, 1)) * (1 - easeIn(clamp((t - T.ui + 0.22) / 0.22, 0, 1))); Object.assign(tape, { on: k > 0.02, ex: lerp(L.tail.x, c.x, k), ey: lerp(L.tail.y, c.y, k) }); }
+  ev(T.ui - 0.22, () => SND.zip(0.2));
+  O.markP = O.far && t >= T.mark + 0.3 ? S3(O.far.x, lv, O.far.z) : null; O.markQ = O.far ? S3(O.near.x, lv, O.near.z) : null;
   ev(T.mark, () => { mjDo('shoot', { from: 0.42, dur: 0.5 }); SND.zip(0.18); }); ev(T.mark + 0.3, () => { SND.latch(); kick = 0.6; });
-  ev(T.res0, () => { mjDo('surprise'); mjSay(LINES.furuOver(ovTxt() + (O.small ? '' : ' ' + unit.ctr))); if (ACT) mjLens(ovTxt(), 1.6); });
+  ev(T.res0, () => { mjDo('surprise'); mjSay(LINES.furuOver(ovTxt() + ' ' + unit.ctr + '分', uName())); if (ACT) mjLens(ovTxt(), 1.6); });
   ev(T.back, () => { SND.pop(); kick = 0.7; });
 }
 // 読んだ街の建物の外形：上を向いた面の、外まわりの辺をつないだ輪（いちばん広い輪）
@@ -776,7 +784,8 @@ function setTarget(T) {
 // 東京ドームはいつも「それ」（測られる側）。東京ドームより高い建物は、1 棟がテープの所で切られて「0.40 棟分」
 const stackG = new THREE.Group(); scene.add(stackG);
 let tm = null;
-const tsNum = (n) => (n >= 100 ? fmt(n) : n >= 10 ? n.toFixed(1) : n.toFixed(2));
+const tsDec = (n) => (n >= 100 ? 0 : n >= 10 ? 1 : n >= 0.095 ? 2 : n > 0 ? Math.min(9, Math.ceil(-Math.log10(n)) + 1) : 2);   // 小数の桁。ごく小さい時は、0 でない数字が 2 つ出るまで（12-05：「1/28」ではなく「0.036 個分」と答える）
+const tsNum = (n) => (n >= 100 ? fmt(n) : n.toFixed(tsDec(n)));
 function pillarGeo(id0) {   // 積む形：計測高さまで伸ばした柱（公開版と同じ扱い）。id0＝輪郭の線の番号（重ねた境に線が出るよう、1 つおきに替える）
   if (unit.geo) { const g = unit.geo.clone(); g.scale(1, unit.h / unit.hh, 1); idAttr(g, id0 / 255); return g; }
   const fl = unit.fl <= 10 ? Math.max(1, unit.fl) : 1, ys = []; for (let k = 0; k <= fl; k++) ys.push(unit.h * k / fl);
@@ -794,7 +803,7 @@ function tsumuBuild() {
     for (const o of [it.obj, it.low, it.off]) if (o) { o.position.set(housePos.x, housePos.y + it.y, housePos.z); o.rotation.y = hero.rotation.y; o.castShadow = true; o.visible = false; stackG.add(o); }
     items.push(it);
   }
-  const lastLand = total > 1 ? items[total - 1].land : 0.9, T = { shoot: 0.5, first: 1.3, cut: hasFrac ? lastLand + 0.65 : null, slam: lastLand + (hasFrac ? 1.0 : 0.45) }; T.res0 = T.slam + 1.15; T.ui = T.res0 + 0.55;
+  const lastLand = total > 1 ? items[total - 1].land : 0.9, one = total === 1 && hasFrac, T = { shoot: 0.5, first: 1.3, cut: hasFrac ? lastLand + (one ? 1.3 : 0.65) : null, slam: lastLand + (hasFrac ? (one ? 2.1 : 1.0) : 0.45) }; T.res0 = T.slam + 1.15; T.ui = T.res0 + 0.55;   // one＝1 に満たない（12-05：前は 0.65 秒で切って、すぐ大きな数で隠れた）
   tm = { n, full, frac, hasFrac, total, items, T, hU, st: 'home', t0: clock, auto: 1, landed: 1, prev: -1 };
 }
 function tsumuItems(t) {   // 積む物の姿勢。返すのは、着いた数
@@ -810,6 +819,7 @@ function tsumuItems(t) {   // 積む物の姿勢。返すのは、着いた数
   return landed;
 }
 function tsumuHome(autoAt = 1) {
+  mjs.line = null;   // 12-05：前の組の答えの一言を、待機画面に残さない
   ovReset(); top = 'tsumu'; fs = 'tsumu'; buildHero('tsumu'); tsumuBuild(); tm.auto = autoAt; hero.visible = false; pile.im.visible = false; fracG.visible = false; poseLid(0); city.mesh.visible = false; solidK = 1;
   pull = retract = autoShoot = null; toast = null; mjHome(); tsumuItems(-5); lastInput = clock;
 }
@@ -826,7 +836,7 @@ function tsumuStep() {
   const landed = tsumuItems(t);
   if (landed > tm.landed) { SND.koto(landed, 0.9); SND.thump(0.4); countPulse = 1; kick = Math.max(kick, 0.5); tm.landed = landed; }
   ev(T.cut, () => { SND.slice(); kick = 1; }); ev(T.slam, () => { SND.don(); kick = 1; });
-  ev(T.res0, () => { const txt = tsNum(tm.n) + ' ' + unit.ctr; if (tm.n < 1) { mjDo('surprise'); mjSay(LINES.tsumuOver(txt)); } else { mjDo('smile', { dur: 2.2 }); mjSay(LINES.tsumu(txt)); } });
+  ev(T.res0, () => { const txt = tsNum(tm.n) + ' ' + unit.ctr + '分'; if (tm.n < 1) { mjDo('surprise'); mjSay(LINES.tsumuOver(txt, uName())); } else { mjDo('smile', { dur: 2.2 }); mjSay(LINES.tsumu(txt)); } });
   if (t >= T.ui) tm.st = 'result'; tm.prev = t;
 }
 
@@ -867,7 +877,7 @@ function mensekiBuild() {
     const fulls = M.cells.filter((c) => c.full);
     if (fulls.length) { const g = new THREE.BoxGeometry(cd, th, cw); g.translate(0, th / 2, 0); const ids = new Float32Array(fulls.length); for (let k = 0; k < ids.length; k++) ids[k] = (3 + (k * 37) % 230) / 255; g.setAttribute('aId', new THREE.InstancedBufferAttribute(ids, 1));
       const im = new THREE.InstancedMesh(g, yellow.clone(), fulls.length); im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.array.fill(0); areaG.add(im); M.im = im; fulls.forEach((c, k) => { c.inst = k; }); }
-    for (const c of M.cells) if (!c.full) { const m = new THREE.Mesh(plateGeo(c.c, 0, th, 3 + (c.i * 53 + c.j * 97) % 230), yellow); m.visible = false; areaG.add(m); c.mesh = m; }
+    for (const c of M.cells) if (!c.full) { const m = new THREE.Mesh(plateGeo(c.c, 0, th, 3 + (c.i * 53 + c.j * 97) % 230), cutL); m.visible = false; areaG.add(m); c.mesh = m; }   // 12-05：境で切れた四角は薄い黄（数えた数と、見えるまとまりの数を合わせる）
     if (M.intro) { const g = new THREE.BoxGeometry(cd, th, cw); g.translate(0, th / 2, 0); idAttr(g, 237 / 255); const m = new THREE.Mesh(g, yellow); m.visible = false; areaG.add(m); M.one = m; }
     M.T = { first, slam: (N ? M.cells[N - 1].land : first) + 0.5 };
   } else if (mode === 'lay') {   // 測りたい物の足元（黄）。ものさし 1 個は、横に立っている本物（hero）を白くして、足元へつぶして下へ滑らせる
@@ -905,6 +915,7 @@ function mensekiItems(t) {   // 四角・札の姿勢。返すのは、着いた
   return { k, sum };
 }
 function mensekiHome(autoAt = GO) {
+  mjs.line = null;
   ovReset(); top = 'menseki'; fs = 'menseki'; buildHero('menseki'); hero.visible = true; hero.scale.set(1, 1, 1); hero.rotation.y = rad(-38); hero.position.copy(housePos); mensekiBuild(); ms.auto = autoAt; domeFlat = 1;
   pile.im.visible = false; fracG.visible = false; poseLid(0); city.mesh.visible = false; solidK = 1; pull = retract = autoShoot = null; toast = null; mjHome(); mjs.line = null; mensekiItems(-5); lastInput = clock;
 }
@@ -914,6 +925,7 @@ function mensekiStep() {
   if (ms.st === 'home') { domeFlat = 1; if (t >= ms.auto) { ms.st = 'show'; ms.t0 = clock; ms.prev = -1e-6; } mensekiItems(-5); return; }
   const p = ms.prev, ev = (te, fn) => { if (te != null && p < te && t >= te) fn(); };
   domeFlat = TG.ward ? 1 : lerp(1, 0.004, ease(clamp((t - 0.35) / 0.65, 0, 1)));   // 測りたい物が、足元の形へつぶれる
+  ovSc.hide = !!TG.tower3d && t > 1.0 && !atTown();   // 12-05：塔・城（LOD2 の形）は、つぶれたら消す（重なった面がギザギザに見え、スカイツリーは長い線が画面の外まで出ていた）
   if (!ms.intro) { ev(0.3, () => { SND.squeeze(); mjDo('shoot', { from: 0.42, dur: 0.5 }); }); ev(1.0, () => { SND.thump(0.6); kick = 0.5; }); }
   const r = mensekiItems(t); ms.shown = r.sum;
   if (ms.mode === 'tile' && ms.intro) { const I = ms.I, topY = () => housePos.y + unit.hh * hero.scale.y;
@@ -924,7 +936,7 @@ function mensekiStep() {
   if (ACT && mjv && ms.mode === 'tile') mensekiRun(t, T);
   if (r.k > ms.landedK) { const N = ms.cells.length, dn = r.k - ms.landedK; if (N <= 40) { SND.koto(r.k, 0.8); SND.thump(0.3); kick = Math.max(kick, 0.35); } else if (clock - rushT > 0.05) { SND.rush(dn, r.k / N); rushT = clock; } countPulse = Math.max(countPulse, N <= 40 ? 1 : 0.35); ms.landedK = r.k; }
   ev(T.slam, () => { SND.don(); kick = 1; });
-  ev(T.res0, () => { const txt = ms.n < 0.095 ? '1/' + fmt(1 / ms.n) : tsNum(ms.n) + ' ' + unit.ctr; if (ms.n < 1) { mjDo('surprise'); mjSay(LINES.mensekiOver(txt)); } else { mjDo('smile', { dur: 2.2 }); mjSay(LINES.menseki(txt)); } });
+  ev(T.res0, () => { const txt = tsNum(ms.n) + ' ' + unit.ctr + '分'; if (ms.n < 1) { mjDo('surprise'); mjSay(LINES.mensekiOver(txt, uName())); } else { mjDo('smile', { dur: 2.2 }); mjSay(LINES.menseki(txt)); } });
   if (t >= T.ui) ms.st = 'result'; ms.prev = t;
 }
 // 敷く時のメジャー君（12-02、2 回目）：1 枚ずつ追うと速すぎて見えないので、測りたい物の端を、敷かれていく列に合わせてゆっくり 1 回だけ歩く。テープを横いっぱいに張り、その線まで敷かれていく
@@ -1165,7 +1177,7 @@ function furuShot(name) {
   const TH = TOPH(), mk = (t, az, el, fitW, fitHp = 0, gH = 0) => mk0(t, az, el, fitW * SR, Math.max(portrait ? fitHp * SV : 0, TG.dome ? 0 : gH * TH));
   const hd = Math.hypot(housePos.x - HOME.x, housePos.z - HOME.z), hx = lerp(housePos.x, HOME.x, 0.42), hz = lerp(housePos.z, HOME.z, 0.42), topY = pile ? pile.topY : TH;
   switch (name) {
-    case 'intro': { const bigU = !TG.dome || stillOf(unit)?.why === 'tall' || !!overOf(unit);   // 東京ドームの前でも、ものさしが大きい・背が高い時は、両方が入るように引く
+    case 'intro': { const bigU = !TG.dome || stillOf(unit)?.why === 'tall' || !!overOf(unit) || bigRuler();   // 東京ドームの前でも、ものさしが大きい・背が高い時は、両方が入るように引く
       return mk0([hx, (portrait ? 30 : 18) * SV, hz], 246, portrait ? 17 : 14, Math.max((portrait ? 150 : 225) * SR, bigU ? hd * 1.25 + unit.d : 0), Math.max(portrait ? 300 * SV : 0, bigU ? Math.max(TH, unit.hh) * 2.3 : 0)); }
     case 'wide': return mk([HOME.x, 24 * SV, HOME.z], 238, 27, portrait ? 235 : 335, 300, 3.1);
     case 'wide2': return mk([HOME.x, 32 * SV, HOME.z], 235, 33, portrait ? 245 : 355, 320, 3.3);
@@ -1173,26 +1185,26 @@ function furuShot(name) {
     case 'push': { const Pp = pile.push, x = pile.xyz[Pp.i * 3], y = pile.xyz[Pp.i * 3 + 1], z = pile.xyz[Pp.i * 3 + 2]; return mk0([x, y + unit.hh * 0.6, z], 228, 15, portrait ? 60 * SR : Math.max(80 * SR, unit.d * 7), portrait ? 110 * SV : 0); }   // 最後の 1 軒を押し込む所
     case 'cut': return mk0([fracG.position.x, topY - 5 * SV, fracG.position.z], 228, 21, portrait ? 62 * SR : Math.max(96 * SR, unit.d * 7), portrait ? 110 * SV : 0);
     case 'slabWide': case 'slabHome': { const S = pile.slab, hm = Math.max(unit.hh, HLOD); if (!S) return mk0([HOME.x, hm * 0.3, HOME.z], 238, 38, RMAX * 3.2, hm * 2.4);   // 板にする時：器と、待っている棟のかたまりまで（Home＝かたまりが空になってからの、器だけ）
-      const F = name === 'slabHome' ? S.home : S.wide, c = mk0([F.x, F.y, F.z], 238, 38, F.fw, F.fh), o = c.pos.clone().sub(c.tgt), dm = 720 * Math.max(1, SR, DH / 200); if (o.length() > dm) c.pos.copy(c.tgt).add(o.setLength(dm)); return c; }   // 遠くなりすぎると霧で消えるので上限
-    case 'slab1': { const P = pile.slab?.nat[0]?.P ?? HOME; return mk([lerp(HOME.x, P.x, 0.45), Math.max(unit.hh, HLOD) * 0.35, lerp(HOME.z, P.z, 0.45)], 238, 36, portrait ? 230 : 300, 280, 2.4); }   // 板にする所：1 棟目と器の真ん中の間
+      const F = name === 'slabHome' ? S.home : S.wide; return mk0([F.x, F.y, F.z], 238, 38, F.fw, F.fh); }   // 12-05：霧は見ている物より遠くから始まる（fogFloor）ので、引く距離の上限（前は 720 m。都庁などが画面から切れた）は外した
+    case 'slab1': { const P = pile.slab?.nat[0]?.P ?? HOME, big = Math.max(unit.d, unit.w, unit.hh * 0.8), c = mk([lerp(HOME.x, P.x, 0.45), Math.max(unit.hh, HLOD) * 0.35, lerp(HOME.z, P.z, 0.45)], 238, 36, portrait ? 230 : 300, 280, 2.4);   // 12-05：大きいものさし（都庁など）は、その大きさまで引く
+      const need = mk0([lerp(HOME.x, P.x, 0.45), Math.max(unit.hh, HLOD) * 0.4, lerp(HOME.z, P.z, 0.45)], 238, 36, big * (portrait ? 1.6 : 2.4), (unit.hh + big * 0.5) * 1.5); return need.pos.distanceTo(need.tgt) > c.pos.distanceTo(c.tgt) ? need : c; }   // 板にする所：1 棟目と器の真ん中の間
     case 'summit2': return mk([HOME.x, topY - 20 * SV, HOME.z], 230, 28, portrait ? 175 : 236, 250, 2.3);
     case 'lookup': { const a = rad(portrait ? 248.6 : 251), r = RM + (portrait ? 215 : 172) * SR; return { pos: new THREE.Vector3(HOME.x + Math.sin(a) * r, 2.4, HOME.z - Math.cos(a) * r), tgt: new THREE.Vector3(HOME.x, (portrait ? 40 : 30) * SV, HOME.z) }; }
     case 'ovAll': case 'ovEnd': {   // 1 に満たない時：測りたい物と入れ物の両方（ovAll は吊り上げた高さまで）
       const O = ov, hu = Math.max(unit.d, unit.w) / 2, top = name === 'ovAll' ? O.up + O.TH : Math.max(O.rim, O.TH), a = rad(246), rx = -Math.cos(a), rz = -Math.sin(a);   // 画面の右の向き（r）に並べた両方の端から、真ん中と幅を決める。右にはメジャー君が立つ分を空ける
       const sH = HOME.x * rx + HOME.z * rz, sP = housePos.x * rx + housePos.z * rz, s0 = Math.min(sH - RMAX, sP - hu), s1 = Math.max(sH + RMAX, sP + hu) + Math.max(hu * 0.35, 14 * SR), mx = (HOME.x + housePos.x) / 2, mz = (HOME.z + housePos.z) / 2, dc = (s0 + s1) / 2 - (mx * rx + mz * rz);
-      const c = mk0([mx + rx * dc, top * 0.42, mz + rz * dc], 246, portrait ? 17 : 14, (s1 - s0) * 1.5, top * (portrait ? 1.5 : 1.3)), o = c.pos.clone().sub(c.tgt), dm = 900 * Math.max(1, SR, DH / 200);
-      if (o.length() > dm) c.pos.copy(c.tgt).add(o.setLength(dm)); return c; }   // 縦長の画面では横に収めると遠くなりすぎ、霧で消えるので上限（板にする時と同じ）
-    case 'ovHero': { const O = ov, hu = Math.max(unit.d, unit.w) / 2, top = O.rim + O.TH * O.fit; return mk0([housePos.x, top * 0.45, housePos.z], 246, portrait ? 17 : 14, Math.max(hu * 3.4, 40 * SR), top * (portrait ? 1.6 : 1.4)); }
-    case 'tallRes': { const TH = TOPH(); return mk0([HOME.x, TH * 0.5, HOME.z], 238, 12, RMAX * 2 * 4, TH * 1.35); }   // 細くて背の高い器の結果：器の全体だけ（遠くから引くと霧で消える）
+      return mk0([mx + rx * dc, top * 0.5, mz + rz * dc], 246, portrait ? 17 : 14, (s1 - s0) * 1.5, top * (portrait ? 1.55 : 1.4)); }   // 霧は見ている物より遠くから始まる（fogFloor）ので、引く距離に上限は付けない
+    case 'ovHero': { const O = ov, hu = Math.max(unit.d, unit.w) / 2, top = O.rim + O.TH; return mk0([housePos.x, top * 0.45, housePos.z], 246, portrait ? 17 : 14, Math.max(hu * 3.4, 40 * SR), top * (portrait ? 1.6 : 1.4)); }
+    case 'tallRes': { const TH = TOPH(), c = mk0([HOME.x, TH * 0.5, HOME.z], 238, 12, RMAX * 2 * 4, TH * 1.35), a = rad(238), sh = c.pos.distanceTo(c.tgt) * Math.tan(rad(camera.fov / 2)) * (W / H) * 0.3, d = new THREE.Vector3(-Math.cos(a) * sh, 0, -Math.sin(a) * sh); c.pos.add(d); c.tgt.add(d); return c; }   // 器は画面の左寄りに（右下の答えのボタン・メジャー君に重ねない）   // 細くて背の高い器の結果：器の全体だけ（遠くから引くと霧で消える）
     case 'track': {   // 12-05：細くて背の高い器（スカイツリーなど）は、全体を入れると線にしか見えないので、積もっていく山のてっぺんを追う
       const n = showing() ? Math.min(landedAt(ts()), pile.n) : 0, topY = n ? 0.45 + (pile.cells[n - 1].L + 1) * pile.lh : 0, hw = Math.max(RMAX * 2 * 3.2, unit.hh * 10, 40), y = Math.max(topY - hw * 0.2, hw * 0.42);
       return mk0([HOME.x, Math.min(y, TOPH()), HOME.z], 238, 16, Math.max(RMAX * 2 * 3, hw * 0.8), hw); }
-    default: return mk([HOME.x, (portrait ? -8 : 4) * SV, HOME.z], 240, 23, portrait ? 250 : 370, 330, 3.3);
+    default: { const c = mk([HOME.x, (portrait ? -8 : 4) * SV, HOME.z], 240, 23, Math.max(portrait ? 250 : 370, RMAX * 2 * (portrait ? 1.35 : 1.8) / SR), 330, 3.3); if (portrait) return c; const a = rad(240), sh = c.pos.distanceTo(c.tgt) * Math.tan(rad(camera.fov / 2)) * (W / H) * 0.12, d = new THREE.Vector3(-Math.cos(a) * sh, 0, -Math.sin(a) * sh); c.pos.add(d); c.tgt.add(d); return c; }   // 結果：器を少し左へ（右下の答えのボタンに重ねない）。横は、形のいちばん遠い所（RMAX）でも収める（文京区役所のような横に長い形が切れた）
   }
 }
 function furuPose() {
   const t = showing() ? ts() : -1, T = pile.T;
-  const S = pile.slab, O = showing() ? ov : null, slim = !S && !O && TOPH() > RMAX * 2, KF = slim ? [[-1e9, 'intro'], [0.15, 'intro'], [1.4, 'track'], [T.slam + 0.4, 'track'], [T.res1, 'tallRes'], [1e9, 'tallRes']] : O ? [[-1e9, 'intro'], [0.15, 'intro'], [1.0, 'ovAll'], [O.T.carry1, 'ovAll'], [O.T.jump + 0.2, 'ovHero'], [O.T.slam + 0.3, 'ovHero'], [O.T.res1, 'ovEnd'], [1e9, 'ovEnd']] : S ? [[-1e9, 'intro'], [0.15, 'intro'], [1.1, 'slabWide'], [S.mold1, 'slabWide'], [S.nat[0].hop + 0.3, 'slab1'], [S.nat[0].end, 'slab1'], [S.nat[0].end + 0.6, 'slabWide'], [S.empty, 'slabWide'], [S.empty + 0.8, 'slabHome'], [T.slam + 0.3, 'slabHome'], [T.res1, 'result'], [1e9, 'result']] : [[-1e9, 'intro'], [0.15, 'intro'], [2.5, 'wide'], [Math.max(3, T.last5 - 0.6), 'wide2'], [T.last5 + 0.2, 'summit'],
+  const S = pile.slab, O = showing() ? ov : null, slim = !S && !O && TOPH() > RMAX * 2, KF = slim ? [[-1e9, 'intro'], [0.15, 'intro'], [1.4, 'track'], [T.slam + 0.4, 'track'], [T.res1, 'tallRes'], [1e9, 'tallRes']] : O ? [[-1e9, 'intro'], [0.15, 'intro'], [1.0, 'ovAll'], [O.T.land, 'ovAll'], [O.T.st0 + 0.3, 'ovHero'], [O.T.slam + 0.3, 'ovHero'], [O.T.res1, 'ovEnd'], [1e9, 'ovEnd']] : S ? [[-1e9, 'intro'], [0.15, 'intro'], [1.1, 'slabWide'], [S.mold1, 'slabWide'], [S.nat[0].hop + 0.3, 'slab1'], [S.nat[0].end, 'slab1'], [S.nat[0].end + 0.6, 'slabWide'], [S.empty, 'slabWide'], [S.empty + 0.8, 'slabHome'], [T.slam + 0.3, 'slabHome'], [T.res1, TOPH() > RMAX * 2 ? 'tallRes' : 'result'], [1e9, TOPH() > RMAX * 2 ? 'tallRes' : 'result']] : [[-1e9, 'intro'], [0.15, 'intro'], [2.5, 'wide'], [Math.max(3, T.last5 - 0.6), 'wide2'], [T.last5 + 0.2, 'summit'],
     ...(pile.push ? [[pile.push.tL - 0.25, 'summit'], [pile.push.tL + 0.3, 'push'], [pile.push.tP + 0.2, 'push'], [T.slam + 0.35, 'summit2']] : T.noFrac ? [[T.slam + 0.05, 'summit'], [T.slam + 0.35, 'summit2']] : [[T.fracLand - 0.45, 'summit'], [T.sq0, 'cut'], [T.cut + 0.12, 'cut'], [T.slam + 0.3, 'summit2']]),
     [T.look0 + (OLDFURU ? 0 : 0.3), 'summit2'], ...(OLDFURU ? [[T.look1, 'lookup'], [T.res0, 'lookup']] : []), [T.res1, 'result'], [1e9, 'result']];   // 決まりのあとは、見上げる回り込みをせず、大きな数が見出しへ縮む間に結果の構図へ
   for (let j = 2; j < KF.length - 1; j++) KF[j][0] = Math.max(KF[j][0], KF[j - 1][0] + 0.05);   // 数が少ない時も、時刻が後戻りしないように
@@ -1220,7 +1232,7 @@ function tsumuPose() {
   let px = -uz, pz = ux; if (pz < 0) { px = -px; pz = -pz; } const az = Math.atan2(px, -pz) * 180 / Math.PI, span = dist + RM + half, mid = (dist + RM - half) / 2 + span * 0.045;
   let cyv = hm * 0.66, fh = hm * 2.25 + 24 * SR;   // 上を広めに空ける（前は 0.46・1.66。塔のてっぺんに立つメジャー君と一言が、見出しに重なっていた）
   if (ACT && mjv && tm && tm.st === 'show' && tm.n > 12) { const kb = ease(clamp((clock - tm.t0 - tm.T.slam + 0.2) / 1.0, 0, 1)), win = Math.max(unit.h * 10, hm * 0.2); cyv = lerp(clamp((tm.yc ?? 0) - win * 0.1, win * 0.42, hm), cyv, kb); fh = lerp(win * 1.66, fh, kb); }   // ものさしが小さい時は、登っていく先を追い、最後に引く
-  const S = mkShot([housePos.x + ux * mid, cyv, housePos.z + uz * mid], az, 8, span * 1.4 + 30 * SR, fh), off = S.pos.clone().sub(S.tgt);
+  const S = mkShot([housePos.x + ux * mid, cyv, housePos.z + uz * mid], az, 8, span * (H > W * 1.15 ? 1.75 : 1.4) + 30 * SR, fh), off = S.pos.clone().sub(S.tgt);
   off.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(clock * 0.35) * rad(0.35)); if (tm && tm.st !== 'home') { const t = clock - tm.t0; if (t >= tm.T.slam) off.multiplyScalar(1 - 0.05 * Math.exp(-(t - tm.T.slam) * 9)); }
   return { pos: S.tgt.clone().add(off), tgt: S.tgt };
 }
@@ -1304,7 +1316,7 @@ function mjCont() {
   if (wm) return clock - wm.t0 > 0.45 && clock - wm.t0 < 3.9 ? 'hold' : null;
   if (top === 'furu') {
     if (pull) return 'pull';
-    if ((fs === 'show' || fs === 'result') && ov) { const t = ts(), T = ov.T; return t < T.land + 0.12 ? 'pull' : t >= T.mark + 0.3 ? 'hold' : null; }
+    if ((fs === 'show' || fs === 'result') && ov) { const t = ts(), T = ov.T; return t < T.land + 0.12 ? 'pull' : t >= T.mark + 0.3 && t < T.ui ? 'hold' : null; }
     if (fs === 'show' || fs === 'result') { const t = ts(), T = pile.T; if (t < 1.05 || (!ACT && t >= T.sq0 - 0.25 && t < T.cut + 0.05)) return 'pull'; if (t >= T.first && t < T.slam) return 'count'; if (t >= T.band) return 'hold'; return null; }
     if ((fs === 'ret' && ret?.far) || (fs === 'home' && tape.on)) return 'pull';
     return null;
@@ -1478,7 +1490,7 @@ function drawTsumuHead(hp, haloC, by) {
   else if (t < T.slam) { const px = hp * 2.5 * (1 + 0.16 * countPulse); rich([{ t: String(tm.landed), font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC); }
   if (t >= T.slam && t < T.res0 + 0.5) {   // 決まり：1 回だけ弾んで、上へ戻る
     const k = outBack(clamp((t - T.slam) / 0.32, 0, 1), 2.6), out = ease(clamp((t - T.slam - 0.55) / 0.6, 0, 1));
-    ui.font = num(100); const base = ui.measureText(txt).width + 100 * 0.62 * 2.1, big = (W * (L.portrait ? 0.9 : 0.74)) / base * 100, small = hp * 2.5, px = lerp(big * (0.55 + 0.45 * k), small, out), y = lerp(H * 0.42 + px * 0.3, L.headY + hp, out);
+    const lo = tm.n < 1; ui.font = num(100); const base = ui.measureText(txt).width + 100 * 0.62 * 2.1, big = (W * (L.portrait ? 0.9 : lo ? 0.42 : 0.74)) / base * 100, small = hp * 2.5, px = lerp(big * (0.55 + 0.45 * k), small, out), y = lerp((lo ? H * 0.2 : H * 0.42) + px * 0.3, L.headY + hp, out);   // 1 に満たない時は、小さく上に（切った所とメジャー君を隠さない）
     ui.globalAlpha = 1 - clamp((t - T.res0) / 0.45, 0, 1); rich([{ t: txt, font: num(px) }, { t: ' ' + unit.ctr + '分', font: jp(px * 0.5), dy: -px * 0.05 }], W / 2, y, 'center', haloC, 0.22); if (out < 0.05) { const w = base / 100 * px * 0.9; ui.fillStyle = RED; ui.fillRect(W / 2 - w / 2, y + px * 0.14, w * clamp((t - T.slam - 0.1) / 0.25, 0, 1), Math.max(4, px * 0.045)); } ui.globalAlpha = 1;
   }
   if (t >= T.res0 + 0.35) { ui.globalAlpha = clamp((t - T.res0 - 0.35) / 0.5, 0, 1);
@@ -1487,8 +1499,8 @@ function drawTsumuHead(hp, haloC, by) {
   if (t >= T.ui && !shotMode) { const a = clamp((t - T.ui) / 0.35, 0, 1), up = (1 - easeOut(a)) * 14; ui.globalAlpha = a; ui.font = jp(16);
     againButtons('tsAgain', up, W - 22, !TG.only); ui.globalAlpha = 1; }
 }
-// 面積：見出し（問い → 数え上げ → 決まり → 答え）。数の所の 3 つの部分（前の字・数・後ろの字）。ごく小さい時は「○ 分の 1」
-const msParts = () => (ms.n < 0.095 ? [uName() + ' の ', fmt(1 / ms.n), ' 分の 1。'] : [uName() + ' ', tsNum(ms.n), ' ' + unit.ctr + '分。']);
+// 面積：見出し（問い → 数え上げ → 決まり → 答え）。数の所の 3 つの部分（前の字・数・後ろの字）。ごく小さい時も「0.036 個分」
+const msParts = () => [uName() + ' ', tsNum(ms.n), ' ' + unit.ctr + '分。'];
 const m2txt = (a) => (a >= 100 ? fmt(a) : a.toFixed(1));
 function drawMensekiHead(hp, haloC, by) {
   const q = [{ t: tName() + 'の面積は、' + uName() + ' ', font: jp(hp) }, { t: '何' + unit.ctr + '分？', font: jp(hp), fill: RED }];
@@ -1500,13 +1512,13 @@ function drawMensekiHead(hp, haloC, by) {
     }
     return;
   }
-  const t = clock - ms.t0, T = ms.T, small = ms.n < 0.095, txt = small ? fmt(1 / ms.n) : tsNum(ms.n), tail = small ? ' 分の 1' : ' ' + unit.ctr + '分';
+  const t = clock - ms.t0, T = ms.T, small = false, txt = tsNum(ms.n), tail = ' ' + unit.ctr + '分';
   if (t < T.first) { ui.globalAlpha = 1 - clamp((t - T.first + 0.3) / 0.3, 0, 1); rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1; }
   else if (t < T.slam && ms.mode === 'tile') { const px = hp * 2.5 * (1 + 0.16 * countPulse), s = ms.n >= 10 ? fmt(Math.floor(ms.shown + 1e-6)) : ms.shown.toFixed(2); rich([{ t: s, font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC);
     if (ms.K > 1) subText('多いので、' + fmt(ms.K * ms.K) + ' ' + unit.ctr + 'ずつまとめた 1 枚で敷いた', L.headY + hp * 1.55, jp(hp * 0.52, 700), SUB, haloC); }
   if (t >= T.slam && t < T.res0 + 0.5) {   // 決まり：1 回だけ弾んで、上へ戻る
     const k = outBack(clamp((t - T.slam) / 0.32, 0, 1), 2.6), out = ease(clamp((t - T.slam - 0.55) / 0.6, 0, 1));
-    ui.font = num(100); const base = ui.measureText(txt).width + 100 * 0.62 * 2.1, big = (W * (L.portrait ? 0.9 : 0.74)) / base * 100, small2 = hp * 2.5, px = lerp(big * (0.55 + 0.45 * k), small2, out), y = lerp(H * 0.42 + px * 0.3, L.headY + hp, out);
+    const lo = ms.n < 1; ui.font = num(100); const base = ui.measureText(txt).width + 100 * 0.62 * 2.1, big = (W * (L.portrait ? 0.9 : lo ? 0.42 : 0.74)) / base * 100, small2 = hp * 2.5, px = lerp(big * (0.55 + 0.45 * k), small2, out), y = lerp((lo ? H * 0.2 : H * 0.42) + px * 0.3, L.headY + hp, out);   // 1 に満たない時は、小さく上に（重ねた足元を隠さない）
     ui.globalAlpha = 1 - clamp((t - T.res0) / 0.45, 0, 1); rich([{ t: txt, font: num(px) }, { t: tail, font: jp(px * 0.5), dy: -px * 0.05 }], W / 2, y, 'center', haloC, 0.22); if (out < 0.05) { const w = base / 100 * px * 0.9; ui.fillStyle = RED; ui.fillRect(W / 2 - w / 2, y + px * 0.14, w * clamp((t - T.slam - 0.1) / 0.25, 0, 1), Math.max(4, px * 0.045)); } ui.globalAlpha = 1;
   }
   if (t >= T.res0 + 0.35) { ui.globalAlpha = clamp((t - T.res0 - 0.35) / 0.5, 0, 1); const [a, b, c] = msParts();
@@ -1519,7 +1531,7 @@ function drawMenseki() {   // 1 に満たない時：重ねた足元に「ここ
   if (!ms || ms.mode !== 'lay' || ms.st === 'home' || fs === 'ret') return; const a = clamp((clock - ms.t0 - ms.T.slam) / 0.3, 0, 1); if (a <= 0) return;
   const p = S3(HOME.x, ms.pBase, HOME.z), e = S3(HOME.x + RMAX, ms.pBase, HOME.z), rr = Math.hypot(e.x - p.x, e.y - p.y), tiny = rr < 26; ui.globalAlpha = a;
   if (tiny) { const R = Math.max(rr + 7, 13) * (1 + 0.25 * Math.exp(-(clock - ms.t0 - ms.T.slam) * 5)); ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); ui.arc(p.x, p.y, R, 0, 7); ui.stroke(); ui.beginPath(); ui.moveTo(p.x - R * 0.7, p.y - R * 0.7); ui.lineTo(p.x - 46, p.y - 58); ui.stroke(); }   // 12-05：測りたい物の足元が小さすぎて札に隠れる時は、赤い丸で囲み、札は線でつないで外へ
-  inkTag(tiny ? p.x - 46 : p.x, tiny ? p.y - 74 : rr < 70 ? p.y - rr * 0.8 - 26 : p.y - 30, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: ms.n < 0.095 ? '1/' + fmt(1 / ms.n) : ms.n.toFixed(2), font: num(17), fill: TAPE }]); ui.globalAlpha = 1;
+  inkTag(tiny ? p.x - 46 : p.x, tiny ? p.y - 74 : rr < 70 ? p.y - rr * 0.8 - 26 : p.y - 30, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: tsNum(ms.n), font: num(17), fill: TAPE }]); ui.globalAlpha = 1;
 }
 function drawTsumu() {   // テープの上の札「高さ 54.8 m」（テープ自体はメジャー君の体から出ている）
   if (!tm || tm.st === 'home' || fs === 'ret') return; const t = clock - tm.t0, na = ACT && mjv && tm.Ts != null;
@@ -1951,8 +1963,8 @@ function drawCands() {   // 候補（8 件まで。端末の中の一覧だけ�
 }
 // 1 に満たない時の見出し（4e）：押し込む間は 0 から上がる数、決まりで大きな数、そのあと答えの文。届いた高さに「ここまで」
 function drawOverHead(t, hp, haloC) {
-  const O = ov, T = O.T, ctr = O.small ? '' : ' ' + unit.ctr + '分';
-  if (!O.small && t >= T.st0 - 0.1 && t < T.slam) { const px = hp * 2.5 * (1 + 0.16 * countPulse); rich([{ t: tsNum(O.r * (O.fk ?? 0)), font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC); }
+  const O = ov, T = O.T, ctr = ' ' + unit.ctr + '分';
+  if (t >= T.st0 - 0.1 && t < T.slam) { const px = hp * 2.5 * (1 + 0.16 * countPulse); rich([{ t: (O.r * (O.fk ?? 0)).toFixed(tsDec(O.r)), font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC); }
   if (t >= T.slam && t < T.res0 + 0.5) {   // 決まり：ふつうの降らせると同じ、幅いっぱいに 1 回弾んで上へ戻る
     const k = outBack(clamp((t - T.slam) / 0.32, 0, 1), 2.6), out = ease(clamp((t - (T.look0 + 0.5)) / 0.8, 0, 1)), txt = ovTxt();
     ui.font = num(100); const base = ui.measureText(txt + ctr).width + 100 * 0.3, big = (W * (L.portrait ? 0.9 : 0.6)) / base * 100, small = hp * 2.5, px = lerp(big * (0.55 + 0.45 * k), small, out), y = lerp(H * 0.42 + px * 0.3, L.headY + hp, out);
@@ -1962,8 +1974,8 @@ function drawOverHead(t, hp, haloC) {
   if (t >= T.res0 + 0.35) { ui.globalAlpha = clamp((t - T.res0 - 0.35) / 0.5, 0, 1); const [a, b, c] = stillParts(O);
     rich([{ t: tName() + 'の体積は、' + a, font: jp(hp) }, { t: b, font: num(hp * 1.6), fill: RED, dy: 2 }, { t: c, font: jp(hp) }], W / 2, L.headY + 4, 'center', haloC);
     subText('体積 ' + volTxt(DVOL) + ' ÷ ' + volTxt(unit.vol) + ' m³。' + uName() + 'の方が大きいので、' + tShort() + 'を 1 ' + unit.ctr + 'に押し込んだ', L.headY + hp * 1.15, jp(hp * 0.52, 700), SUB, haloC); ui.globalAlpha = 1; }
-  if (O.markP && t < T.ui + 1e9) {   // テープの先に「ここまで」
-    const p = O.markP, a = clamp((t - T.mark - 0.3) / 0.25, 0, 1); ui.globalAlpha = a; ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); ui.moveTo(p.x - 18, p.y); ui.lineTo(p.x + 4, p.y); ui.stroke();
+  if (O.markP) {   // テープの先に「ここまで」。テープを巻き戻した後は、入れ物を横切る赤い線を残す
+    const p = O.markP, q = O.markQ, a = clamp((t - T.mark - 0.3) / 0.25, 0, 1), b = clamp((t - T.ui + 0.1) / 0.3, 0, 1); ui.globalAlpha = a; ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); ui.moveTo(p.x - 18, p.y); ui.lineTo(b > 0 && q ? lerp(p.x + 4, q.x, b) : p.x + 4, b > 0 && q ? lerp(p.y, q.y, b) : p.y); ui.stroke();
     inkTag(Math.max(p.x - 70, 64), p.y - 16, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: ovTxt(), font: num(17), fill: TAPE }]); ui.globalAlpha = 1; }
 }
 function drawUI() {
@@ -1990,11 +2002,11 @@ function drawUI() {
   if (!BARE && domeSt && (top === 'tsumu' || !sh || t < 1.2) && fs !== 'ret') {
     const tsu = top === 'tsumu', men = top === 'menseki', a = men ? (ms ? (ms.st === 'home' ? clamp((clock - ms.t0) / 0.4, 0, 1) : 1 - clamp((clock - ms.t0 - 0.2) / 0.3, 0, 1)) : 0) : tsu ? (tm ? (tm.st === 'home' ? clamp((clock - tm.t0) / 0.4, 0, 1) : 1 - clamp((clock - tm.t0 - tm.T.first + 0.5) / 0.3, 0, 1)) : 0) : sh ? 1 - clamp(t / 0.8, 0, 1) : clamp((clock - intro.t0 - (intro.first ? 1.2 : 0.2)) / 0.5, 0, 1);
     if (a > 0.01) {
-      ui.font = jp(12, 700); const p = S3(housePos.x, housePos.y + (tsu ? unit.h : unit.hh), housePos.z), two = measured || tsu, bw = Math.max(two ? 100 : 82, ui.measureText(unit.tag).width + 20), bh2 = two ? 44 : 24, bx0 = tsu ? p.x - 14 - bw : p.x + 14, by0 = Math.max(p.y - 34 - bh2, L.headY + hp * 1.6);   // 背の高い物でも、名札を見出しに重ねない
+      ui.font = jp(12, 700); const p = S3(housePos.x, housePos.y + (tsu ? unit.h : unit.hh), housePos.z), two = measured || tsu, bw = Math.max(two ? (men || tsu ? 100 : 136) : 82, ui.measureText(unit.tag).width + 20), bh2 = two ? 44 : 24, bx0 = tsu ? p.x - 14 - bw : p.x + 14, by0 = Math.max(p.y - 34 - bh2, L.headY + hp * 1.6);   // 背の高い物でも、名札を見出しに重ねない
       ui.globalAlpha = a; ui.strokeStyle = INK; ui.lineWidth = 1.5; ui.beginPath(); ui.moveTo(p.x, p.y - 2); ui.lineTo(tsu ? bx0 + bw - 10 : bx0 + 10, by0 + bh2); ui.stroke();
       roundRect(bx0, by0, bw, bh2, 3); ui.fillStyle = WHITE; ui.fill(); ui.stroke();
       rich([{ t: unit.tag, font: jp(12, 700) }], bx0 + bw / 2, by0 + 16, 'center', null);
-      if (two) rich([{ t: '高さ ', font: jp(12, 700) }, { t: unit.h.toFixed(1), font: num(17) }, { t: ' m', font: num(13, 600) }], bx0 + bw / 2, by0 + 36, 'center', null);
+      if (two) rich(men ? [{ t: '足元 ', font: jp(12, 700) }, { t: fmt(unit.area), font: num(17) }, { t: ' m²', font: num(13, 600) }] : tsu ? [{ t: '高さ ', font: jp(12, 700) }, { t: unit.h.toFixed(1), font: num(17) }, { t: ' m', font: num(13, 600) }] : [{ t: '体積 ', font: jp(12, 700) }, { t: volTxt(unit.vol), font: num(17) }, { t: ' m³', font: num(13, 600) }], bx0 + bw / 2, by0 + 36, 'center', null);   // 12-05：比べる量で（前は、どのタブでも高さ）
       ui.globalAlpha = 1;
     }
   }
@@ -2068,10 +2080,12 @@ function drawUI() {
   // メジャー君の一言（口が無いので字で。頭の上に、テープの色の札）
   if (mjs.line && clock - mjs.line.t0 < 2.8) {
     const k = clock - mjs.line.t0, a = Math.min(1, k / 0.12, (2.8 - k) / 0.3), s = outBack(clamp(k / 0.22, 0, 1)); ui.font = jp(14, 900); const tw = ui.measureText(mjs.line.text).width + 24;
-    const hx = MG.mcx, hy = mjFy - MG.mh - 12 - (mjp.hop || 0) * MG.mh / mj.H, bx = clamp(hx - tw + 30, 8, W - tw - 8);
+    let hx = MG.mcx, hy = mjFy - MG.mh - 12 - (mjp.hop || 0) * MG.mh / mj.H, bx = clamp(hx - tw + 30, 8, W - tw - 8); const side = hy - 34 < L.headY + L.headPx * 1.15 + 16;   // 12-05：頭の上だと見出しの下の小さい字に重なる時は、体の左に
+    if (side) { hy = clamp(mjFy - MG.mh * 0.55, L.headY + L.headPx * 1.15 + 50, H) ; bx = clamp(MG.mcx - MG.mw * 0.55 - tw - 10, 8, W - tw - 8); hx = bx + tw + 10; }
     ui.save(); ui.globalAlpha = clamp(a, 0, 1); ui.translate(hx, hy); ui.scale(s, s); ui.translate(-hx, -hy);
     roundRect(bx, hy - 34, tw, 30, 5); ui.fillStyle = TAPE; ui.fill(); ui.lineWidth = 2; ui.strokeStyle = INK; ui.stroke();
-    ui.beginPath(); ui.moveTo(hx - 6, hy - 5); ui.lineTo(hx + 2, hy + 6); ui.lineTo(hx + 8, hy - 5); ui.closePath(); ui.fillStyle = TAPE; ui.fill(); ui.stroke(); ui.fillRect(hx - 5, hy - 7, 12, 3);
+    if (side) { ui.beginPath(); ui.moveTo(hx - 10, hy - 26); ui.lineTo(hx, hy - 19); ui.lineTo(hx - 10, hy - 12); ui.closePath(); ui.fillStyle = TAPE; ui.fill(); ui.stroke(); ui.fillRect(hx - 12, hy - 25, 3, 12); }
+    else { ui.beginPath(); ui.moveTo(hx - 6, hy - 5); ui.lineTo(hx + 2, hy + 6); ui.lineTo(hx + 8, hy - 5); ui.closePath(); ui.fillStyle = TAPE; ui.fill(); ui.stroke(); ui.fillRect(hx - 5, hy - 7, 12, 3); }
     ui.textAlign = 'left'; ui.textBaseline = 'middle'; ui.fillStyle = INK; ui.fillText(mjs.line.text, bx + 12, hy - 18.5); ui.restore();
   }
   // 指の絵
@@ -2096,7 +2110,7 @@ function drawUI() {
         const [a, b, c] = stillParts(st); rich([{ t: tName() + 'の体積は、' + a, font: jp(hp) }, { t: b, font: num(hp * 1.6), fill: RED, dy: 2 }, { t: c, font: jp(hp) }], W / 2, L.headY + 4, 'center', haloC);
         subText(stillSub(st), L.headY + hp * 1.15, jp(hp * 0.52, 700), SUB, haloC);
         if (st.r < 1 && hero.visible && fs === 'home') { _v.setFromMatrixColumn(camera.matrixWorld, 0); const e = Math.max(unit.d, unit.w) * 0.62, p = S3(housePos.x + _v.x * e, housePos.y + unit.hh * st.r, housePos.z + _v.z * e);
-          ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); p.x = Math.min(p.x, W - 150); ui.moveTo(p.x - 4, p.y); ui.lineTo(p.x + 22, p.y); ui.stroke(); inkTag(p.x + 62, p.y - 16, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: st.r < 0.095 ? '1/' + fmt(1 / st.r) : st.r.toFixed(2), font: num(17), fill: TAPE }]); }
+          ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); p.x = Math.min(p.x, W - 150); ui.moveTo(p.x - 4, p.y); ui.lineTo(p.x + 22, p.y); ui.stroke(); inkTag(p.x + 62, p.y - 16, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: tsNum(st.r), font: num(17), fill: TAPE }]); }
       } else rich([{ t: tName() + 'の体積は、' + uName() + ' ', font: jp(hp) }, { t: '何' + unit.ctr + '分？', font: jp(hp), fill: RED }], W / 2, L.headY, 'center', haloC);
       ui.globalAlpha = 1; }
     if (O) drawOverHead(t, hp, haloC);
@@ -2344,7 +2358,7 @@ function step(dt) {
     if ((fs === 'show' || fs === 'result') && ov) { const t = ts(); ovStep(t, prevTs); if (fs === 'show' && t >= ov.T.ui + 0.4) fs = 'result'; prevTs = t; }
     else if (fs === 'show' || fs === 'result') {
       const t = ts(), p = prevTs, T = pile.T, ev = (te, fn) => { if (p < te && t >= te) fn(); };
-      ev(T.pop, () => { SND.pop(); kick = 1; }); ev(0.8, () => SND.whoosh(0.6, true)); ev(T.sq0, () => { SND.squeeze(); kick = 0.8; }); ev(T.sq1, () => SND.boing()); ev(T.cut, () => { SND.slice(); kick = 1; }); ev(T.slam, () => { SND.don(); kick = 1; mjDo('surprise', { from: 0.25, dur: 1.3 }); }); ev(T.band, () => mjDo('shoot', { from: 0.42, dur: 0.5 })); ev(T.band + 0.7, () => { mjDo('smile', { dur: 2.2 }); mjSay(MJ_LINES.furu(bigNum() + ' ' + unit.ctr)); if (ACT) mjLens(bigNum(), 1.6); });   // ものさしはメジャー君のテープ：撃ち出して、赤い印が立ったら一言 ev(T.fracLand, () => SND.thump(0.8)); ev(T.band, () => SND.zip(0.35));
+      ev(T.pop, () => { SND.pop(); kick = 1; }); ev(0.8, () => SND.whoosh(0.6, true)); ev(T.sq0, () => { SND.squeeze(); kick = 0.8; }); ev(T.sq1, () => SND.boing()); ev(T.cut, () => { SND.slice(); kick = 1; }); ev(T.slam, () => { SND.don(); kick = 1; mjDo('surprise', { from: 0.25, dur: 1.3 }); }); ev(T.band, () => mjDo('shoot', { from: 0.42, dur: 0.5 })); ev(T.band + 0.7, () => { mjDo('smile', { dur: 2.2 }); mjSay(MJ_LINES.furu(bigNum() + ' ' + unit.ctr + '分')); if (ACT) mjLens(bigNum(), 1.6); });   // ものさしはメジャー君のテープ：撃ち出して、赤い印が立ったら一言 ev(T.fracLand, () => SND.thump(0.8)); ev(T.band, () => SND.zip(0.35));
       const n = Math.min(landedAt(t), NW);
       if (n > landedPrev) { const dn = n - landedPrev;
         if (landedPrev < 100 && n >= 100) { SND.mile(false); countPulse = 1; kick = 0.7; } if (landedPrev < 1000 && n >= 1000) { SND.mile(true); countPulse = 1; kick = 1; }
@@ -2416,7 +2430,7 @@ function step(dt) {
   else if (top === 'oku' && os === 'rest') shown = inside.length;
   if (atDome()) { farVeil = Math.max(0, farVeil - dt / 0.6); if (pickSet >= 0) setPick(-1); }
   stepWidth(); nzStep(); nzRunStep(); nzK = clamp(nzK + (top === 'nazoru' && nz && (nz.st === 'draw' || nz.st === 'len') ? 1 : -1) * dt / 0.5, 0, 1); treeK = clamp(treeK + (treeSt() ? 1 : -1) * dt / 1.3, 0, 1);
-  city.mesh.visible = Wd === city && (atTown() || (TG.dome && !(top === 'tsumu' && fs === 'tsumu') && !(top === 'menseki' && fs === 'menseki') && !(top === 'furu' && fs === 'home' && stillOf(unit)?.why === 'tall'))); domeStatic.visible = !TG.dome && Wd === city && atTown();
+  city.mesh.visible = Wd === city && (atTown() || (TG.dome && !(top === 'tsumu' && fs === 'tsumu') && !(top === 'menseki' && fs === 'menseki') && !(top === 'furu' && fs === 'home' && stillOf(unit)?.why === 'tall') && !(top === 'furu' && (fs === 'home' || fs === 'show' || fs === 'result') && (overOf(unit) || bigRuler())))); domeStatic.visible = !TG.dome && Wd === city && atTown();   // 12-05：ものさしの方が大きい時（押し込む見せ場）・ものさしが大きい時（街の建物に埋もれる）は、紙の上で
   if (wantNazoru && top === 'oku' && os === 'rest' && place?.done != null && clock - place.done > 0.6) enterNazoru();
   applySolid();
   mjStep(dt);
@@ -2424,9 +2438,20 @@ function step(dt) {
 }
 
 let shadowKey = '';
+// 霧の始まりの下限（12-05）：カメラから、見ている点まで＋見ている物の広がり。東京ドームの前の場面だけ（駅の街は今まで通り、遠くの街を霧でぼかす）
+function fogFloor() {
+  if (!atDome()) return 0;
+  const d = lastPose.pos.distanceTo(lastPose.tgt), hu = Math.max(unit.d, unit.w) / 2, sep = Math.hypot(housePos.x - HOME.x, housePos.z - HOME.z);
+  let ext = Math.max(RMAX, sep + hu + (top === 'tsumu' ? 34 * SR : 0), TOPH(), unit.h, unit.hh);
+  if (top === 'furu' && pile?.slab) { const S = pile.slab; for (const q of S.line) ext = Math.max(ext, Math.hypot(q.x - HOME.x, q.z - HOME.z) + Math.max(unit.d, unit.w)); }   // 板にする時に待っている棟のかたまり
+  if (top === 'furu' && ov) ext = Math.max(ext, ov.up + ov.TH);
+  return (d + ext) * 1.08;
+}
 function render() {
   updateCamera();
   cBg.copy(cPaper).lerp(cSky, mapK); scene.fog.color.copy(cBg); const FS = (TG.ward ? RMAX / 120 : Math.max(1, SR, DH / 200, atDome() ? Math.max(unit.h, unit.hh) / 200 : 0, atDome() ? Math.max(unit.d, unit.w) / (2 * RM0) : 0)) * lerp(1, 1.8, ease(treeK)); scene.fog.near = lerp(620, 900, mapK) * FS * fogK; scene.fog.far = lerp(1700, 2600, mapK) * FS * fogK;
+  { const fd = fogFloor(); if (fd > scene.fog.near) { scene.fog.near = fd; scene.fog.far = Math.max(scene.fog.far, fd * 1.9); } }   // 12-05：見ている物（測りたい物・ものさし・積んだ山）は、どんなに引いても霧に入れない
+  { const cf = TG.ward ? 60000 : Math.max(8000, scene.fog.far * 1.15), cn = TG.ward ? 400 : Math.max(5, cf / 1600); if (camera.far !== cf || camera.near !== cn) { camera.far = cf; camera.near = cn; camera.updateProjectionMatrix(); } }   // 遠くまで写す時は、手前の限りも遠くへ（深さの細かさを保つ。紙の床と地図が 8 cm しか離れていない）
   veil.visible = mapK < 0.995; veil.material.opacity = 1 - ease(mapK);
   // 影は、ドーム・ふた・光の的が動いた時だけ描き直す（建物は動かないので）
   const sk = [pos.x, pos.y, pos.z, pos.tilt, landFlash, lid.position.x, lid.position.y, lid.quaternion.w, lid.scale.y, sun.target.position.x, sun.target.position.z].map((v) => v.toFixed(2)).join() + (lid.visible ? 'L' : '') + (solidK > 0.5 ? 'S' : '') + hero.visible + unit.key + Wd.key + TG.key + shapeKey + city.mesh.visible + domeStatic.visible + (top === 'tsumu' || top === 'menseki' ? clock : '') + (pile?.slab && top === 'furu' && fs !== 'home' ? Math.min(ts(), pile.T.res1 + 1).toFixed(2) : '') + (treeSt() && nz.st === 'tree' ? clock : '');   // スカイツリーが倒れる間も、影を作り直す   // 板の見せ場は、箱が動く・消えるたびに影を作り直す（前は、消えた箱の影が結果の絵に残っていた）
@@ -2439,7 +2464,8 @@ function render() {
   scene.overrideMaterial = null; scene.fog = fog; for (const [m, v] of vis) m.visible = v;
   const u = compMat.uniforms;
   u.tColor.value = rtColor.texture; u.tG.value = rtG.texture; u.tDepth.value = rtG.depthTexture; u.uTexel.value.set(1 / glc.width, 1 / glc.height); u.uR.value = PR * 0.72; u.uEdge.value = OUTLINE ? 1 : 0;
-  u.uFade.value.set(lerp(520, 700, mapK) * FS * fogK, lerp(1350, 1900, mapK) * FS * fogK);   // 線の消え始めも、霧と一緒に遠くへ（撮影用の fogK。前は、引いた絵で建物の線が消えていた） u.uNear.value = camera.near; u.uFar.value = camera.far; u.uVeil.value = Math.max(1 - ease(clamp((clock - 0.15) / 1.0, 0, 1)), ease(farVeil));
+  u.uFade.value.set(Math.max(lerp(520, 700, mapK) * FS * fogK, scene.fog.near * 0.84), Math.max(lerp(1350, 1900, mapK) * FS * fogK, scene.fog.far * 0.8));   // 線の消え始めも、霧と一緒に遠くへ（撮影用の fogK。前は、引いた絵で建物の線が消えていた）
+  u.uNear.value = camera.near; u.uFar.value = camera.far; u.uVeil.value = Math.max(1 - ease(clamp((clock - 0.15) / 1.0, 0, 1)), ease(farVeil));
   renderer.setRenderTarget(null); renderer.render(quadScene, quadCam);
   drawUI();
   // 本物の入力欄を、描いた欄の上に重ねる（置くの時だけ）
