@@ -374,7 +374,7 @@ const townKey = (st) => `${st.name}@${st.lat.toFixed(4)},${st.lon.toFixed(4)}`;
 const haversineKm = (a, b) => { const p = rad(b.lat - a.lat), q = rad(b.lon - a.lon), h = Math.sin(p / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(q / 2) ** 2; return 6371 * 2 * Math.asin(Math.sqrt(h)); };
 
 // ====== 4. 降らせる物（家・建物）と、詰める並び ======
-const CAP = 40000;
+const CAP = 200000;   // 12-05：40000 から上げた（物置ほどの小さな物でも降らせる。いちばん小さい物でスカイツリーが約 19 万個）
 const LOAD_TIMEOUT = 30000;   // 街の読み込みの打ち切り（ミリ秒）      // これより多いと降らせない（小さすぎる建物）
 const yellow = new THREE.MeshLambertMaterial({ color: TAPE }), redL = new THREE.MeshLambertMaterial({ color: RED }), cutL = new THREE.MeshLambertMaterial({ color: '#FBE9A9' }), shellM = new THREE.MeshLambertMaterial({ color: '#FFFFFF' });   // cutL＝板の切り口（広い面を赤で塗ると結果の絵が赤一色になるので、明るい黄。赤は答えの数とテープの印だけ）
 // 見本の家は架空の箱：足元 8 m × 7.5 m（60 m²）、高さ 7 m、2 階。実在の家は見本にしない
@@ -532,11 +532,13 @@ function buildPile(refit = false) {
   // 縁から出て見えるか（11-29 夜）：柱ごとの丸めで、いちばん高い柱が縁から家の 4 分の 1 以上出る、または山のてっぺんが平均で家の半分以上低い時も、板へ回す（59 軒の例）
   let pokes = false; if (!TG.dome && n) { let mx = -1e9, sum = 0, k = 0; for (let ci = 0; ci < top.length; ci++) { if (!top[ci]) continue; const d = 0.45 + (top[ci] - 1) * hh + 0.96 * hh - HLOD; mx = Math.max(mx, d); sum += d; k++; } pokes = k > 0 && (mx > hh * 0.25 || sum / k < -hh * 0.5); }
   const strictFits = TG.dome || TG.ward || gridCols(unit, 0.94, true).length > 0, misfit = !strictFits || c > 1.08 || c < 0.82 || unit.hh > HLOD * 1.02 || pokes;
-  if (!TG.dome && !TG.ward && NW >= 1 && NW <= SLAB_MAX && misfit) buildSlab(); else if (!TG.dome && !TG.ward && NW >= 2) buildPile(true); else clearSlab();
+  const must = !TG.ward && NW >= 1 && NW <= SLAB_BIG && (unit.area > AREA * 1.001 || unit.hh > HLOD * 1.02 || (NW > SLAB_MAX && !strictFits));   // 今までの降らせ方では入らない（12-05）
+  if (must || (!TG.dome && !TG.ward && NW >= 1 && NW <= SLAB_MAX && misfit)) buildSlab(); else if (!TG.dome && !TG.ward && NW >= 2) buildPile(true); else clearSlab();
 }
 // ====== 4c. 板にして積む：形の合わない物は、まず元の形で 2〜3 棟入れて合わない事を見せ、メジャー君がテープで型を取り、
 // 切って並べて踏んでのばし、器と同じ形の板（1 棟分＝厚さ「器の高さ ÷ 何棟分」）にする。残りははじめから板で降らせ、最後の端数はテープで切る ======
 const SLAB_MAX = 60;   // これより多い時は、今までの降らせ方（数が多いと板が薄すぎて数えられない）
+const SLAB_BIG = 400;  // 12-05：今までの降らせ方で入らない物（背が高い・足元が広い・形が並ばない）は、ここまで板にする
 const slabG = new THREE.Group(); slabG.visible = false; scene.add(slabG);
 const yellowB = new THREE.MeshLambertMaterial({ color: '#E2A61C' });   // 板は 1 枚おきに濃い黄（数えやすく）
 function clearSlab() { for (const m of [...slabG.children]) { slabG.remove(m); m.traverse?.((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); } if (pile) pile.slab = null; }
@@ -548,18 +550,35 @@ function ringPts(n, inset = 0.82) {   // 外形の中に、ばらけた点を n 
     if (pts.length >= n) return Array.from({ length: n }, (_, j) => pts[Math.floor((j + 0.5) * pts.length / n)]); }
   return Array.from({ length: n }, () => ({ x: 0, z: 0 }));
 }
+// 東京ドームの形（壁＋丸い屋根）の、床から高さ y までのかさと、その逆（12-05）。屋根の形は roofY（かさの合計＝足元 × LOD1 の高さ）
+const domeSAt = (y) => (y <= WALLH ? 1 : Math.sqrt(Math.max(0, 1 - Math.pow(clamp((y - WALLH) / (DH - WALLH), 0, 1), 1 / ROOF_P))));   // 高さ y の輪の縮み
+function domeVolAt(y) { if (y <= WALLH) return AREA * y; const P = ROOF_P, u = clamp((y - WALLH) / (DH - WALLH), 0, 1); return AREA * WALLH + AREA * (DH - WALLH) * (u - P / (P + 1) * Math.pow(u, (P + 1) / P)); }
+function domeYAt(V) { let lo = 0, hi = DH; for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; (domeVolAt(m) < V ? lo = m : hi = m); } return (lo + hi) / 2; }
+function domeSlice(ya, yb, id) {   // 東京ドームの形を、高さ ya〜yb で輪切りにした板（足元を 0 に）。壁より上は、屋根に沿って細かく縮める
+  const ys = [ya]; if (ya < WALLH && yb > WALLH) ys.push(WALLH); const y0 = Math.max(ya, WALLH); if (yb > WALLH) { const n = Math.max(1, Math.ceil((yb - y0) / 0.9)); for (let k = 1; k < n; k++) ys.push(y0 + (yb - y0) * (1 - Math.pow(1 - k / n, 1.6))); } ys.push(yb);   // 上ほど細かく（てっぺんで急に縮む）
+  const parts = [fanGeo(domeSAt(yb), () => yb, 1), fanGeo(domeSAt(ya), () => ya, 1)]; for (let k = 0; k < ys.length - 1; k++) parts.push(stripGeo(domeSAt(ys[k]), ys[k], domeSAt(ys[k + 1]), ys[k + 1]));
+  let n = 0; const gs = parts.map((g) => { const q = g.toNonIndexed(); n += q.attributes.position.count; g.dispose(); return q; }), pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
+  for (const q of gs) { pos.set(q.attributes.position.array, o * 3); nor.set(q.attributes.normal.array, o * 3); o += q.attributes.position.count; q.dispose(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.translate(0, -ya, 0); idAttr(g, id / 255); return g;
+}
 function buildSlab() {
-  clearSlab(); const S = {}, base = 0.4, ts = (HLOD - base) / RATIO, A = ringArea(RING), f = FRAC > 0.004 ? FRAC : 0, nLine = NW + (f ? 1 : 0), k0 = Math.min(3, NW), big = Math.max(unit.d, unit.w);
-  Object.assign(S, { k0, base, ts, f, A, nLine });
-  const prism = (y0, y1, id) => { const o = { pos: [], nor: [], ids: [], bids: [] }; prismInto(o, [RING], [y0, y1], () => id / 255, 0); return geoFrom(o, false); };
-  const gA = prism(0, ts, 231), gB = prism(0, ts, 227);
+  clearSlab(); const S = {}, base = 0.4, A = ringArea(RING), f = FRAC > 0.004 ? FRAC : 0, nLine = NW + (f ? 1 : 0), k0 = Math.min(3, NW), big = Math.max(unit.d, unit.w), dm = TG.dome;
+  // 板の境の高さ：箱の器は等間隔。東京ドーム（12-05）は丸い屋根の下を同じかさずつに分ける（上ほど狭いので厚い）。lv(k)＝k 枚目の上の面
+  const lvs = [base]; if (dm) { const V0 = domeVolAt(base), per = unit.vol * (DVOL - V0) / DVOL; for (let k = 1; k <= NW; k++) lvs.push(domeYAt(V0 + k * per)); } else { const t0 = (HLOD - base) / RATIO; for (let k = 1; k <= NW; k++) lvs.push(base + k * t0); }
+  const ts = lvs[1] - lvs[0];
+  Object.assign(S, { k0, base, ts, f, A, nLine, dm, top: dm ? DH : HLOD, rimY: dm ? WALLH : HLOD, offH: 0 });
+  S.lv = (k) => (k <= NW ? lvs[Math.max(0, k)] : dm ? DH : base + k * ts); S.lvf = (x) => { const a = Math.floor(x); return lerp(S.lv(a), S.lv(a + 1), x - a); }; S.th = (k) => (k < NW ? S.lv(k + 1) - S.lv(k) : dm ? (DH - S.lv(NW)) + S.offH : ts);
+  const prism = (y0, y1, id, ring = RING) => { const o = { pos: [], nor: [], ids: [], bids: [] }; prismInto(o, [ring], [y0, y1], () => id / 255, 0); return geoFrom(o, false); };
+  const gA = dm ? null : prism(0, ts, 231), gB = dm ? null : prism(0, ts, 227);
   // 器の形の板（1 棟分）NW 枚。端数の分は、まるごと 1 枚で降らせてから、縁より上を切る
-  S.L = []; for (let i = 0; i < NW; i++) { const m = new THREE.Mesh(i % 2 ? gB : gA, i % 2 ? yellowB : yellow); m.position.set(HOME.x, base + i * ts, HOME.z); m.castShadow = true; m.visible = false; m.userData.shared = i > 1; slabG.add(m); S.L.push(m); }
-  if (f) { const g = new THREE.Group(), yb = base + NW * ts, lo = new THREE.Mesh(prism(0, f * ts, NW % 2 ? 227 : 231), NW % 2 ? yellowB : yellow), cap = new THREE.Mesh(prism(f * ts - 0.04, f * ts + 0.06, 244), cutL), off = new THREE.Mesh(prism(0, (1 - f) * ts, NW % 2 ? 227 : 231), NW % 2 ? yellowB : yellow);
-    off.position.y = f * ts; for (const m of [lo, cap, off]) m.castShadow = true; g.add(lo, cap, off); g.position.set(HOME.x, yb, HOME.z); g.visible = false; slabG.add(g); S.fr = { g, lo, cap, off, yb }; }
+  S.L = []; for (let i = 0; i < NW; i++) { const m = new THREE.Mesh(dm ? domeSlice(S.lv(i), S.lv(i + 1), i % 2 ? 227 : 231) : i % 2 ? gB : gA, i % 2 ? yellowB : yellow); m.position.set(HOME.x, S.lv(i), HOME.z); m.castShadow = true; m.visible = false; m.userData.shared = !dm && i > 1; slabG.add(m); S.L.push(m); }
+  if (dm && f) { const sO = Math.max(domeSAt(S.lv(NW)) * 0.6, 0.12); S.offRing = RING.map(([x, z]) => [x * sO, z * sO]); S.offH = (1 - f) * unit.vol / (AREA * sO * sO); }   // 東京ドームの端数：屋根のてっぺんまでが入る分。あふれた分は屋根の上に乗る（切って落とす）
+  S.offY = dm ? DH - S.lv(NW) : f * ts;
+  if (f) { const g = new THREE.Group(), yb = S.lv(NW), id = NW % 2 ? 227 : 231, lo = new THREE.Mesh(dm ? domeSlice(yb, DH, id) : prism(0, f * ts, id), NW % 2 ? yellowB : yellow), cap = new THREE.Mesh(dm ? prism(-0.04, 0.06, 244, S.offRing) : prism(f * ts - 0.04, f * ts + 0.06, 244), cutL), off = new THREE.Mesh(dm ? prism(0, S.offH, id, S.offRing) : prism(0, (1 - f) * ts, id), NW % 2 ? yellowB : yellow);
+    if (dm) cap.position.y = S.offY; off.position.y = S.offY; for (const m of [lo, cap, off]) m.castShadow = true; g.add(lo, cap, off); g.position.set(HOME.x, yb, HOME.z); g.visible = false; slabG.add(g); S.fr = { g, lo, cap, off, yb }; }
   // 手前の縁（見せ場のカメラ＝方位 238° から見て）
   { const a = rad(238), dx = Math.sin(a), dz = -Math.cos(a); let bf = 0, bd = -1e9; for (let j = 0; j < 240; j++) { const q = ringAt(1, j / 240), d = q.x * dx + q.z * dz; if (d > bd) { bd = d; bf = j / 240; } } S.front = bf; }
-  S.gAll = clamp(Math.sqrt(0.85 * A / (unit.d * unit.w)), 1, 14); S.yHi = HLOD + Math.max(14 * SV, unit.hh * 0.35);   // 残りの棟が板になる広がり・降りてくる高さ
+  S.gAll = clamp(Math.sqrt(0.85 * A / (unit.d * unit.w)), 1, 14); S.yHi = S.top + Math.max(14 * SV, unit.hh * 0.35);   // 残りの棟が板になる広がり・降りてくる高さ
   // 待っている棟（12-01 から、まわりに散らさず 1 つのかたまりに）：何棟分を切り上げた数（8.90 なら 9 棟）を、器の右奥（カメラから見て横の少し奥）に、同じ向き（長い向きを奥へ）・行と列・同じすき間で並べる。ひと目で数えられるように
   // 器の手前や、画面で器と重なる所には置かない（器が隠れる・黄色どうしが混ざる）。縦長の画面などで横だと遠くなる時は、真奥（画面で器の上）へ。行の数と置き場は、カメラの引きがいちばん小さくなるものを選ぶ
   // u＝画面の右、v＝奥（カメラの反対）。器に近い棟から順に（はじめの k0 棟が器へ引かれ、残りもその順に飛ぶので、飛ぶ棟が残っている棟を横切らない）
@@ -584,7 +603,7 @@ function buildSlab() {
         const k = Math.max((ex[1] - ex[0]) * mx / 2 / th, (ex[3] - ex[2]) * my / 2 / tv), sy = ((ex[2] + ex[3]) / 2 + 0.05 * tv * k) * d; uc += (ex[0] + ex[1]) / 2 * d; vc += sy * se; yc += sy * ce; d *= k; }
       return { x: HOME.x + uc * rx + vc * bx, y: yc, z: HOME.z + uc * rz + vc * bz, fw: 2 * d * th, fh: 2 * d * tv * 0.999 }; };
     const bw = cols * unit.w + (cols - 1) * g, bd = rows * unit.d + (rows - 1) * g, blk = []; for (const u of [pu, pu + bw]) for (const v of [pv, pv + bd]) for (const y of [0, unit.hh]) blk.push([u, v, y]);
-    Object.assign(S, { rows, cols, side, wide: fit([...ringP(HLOD), ...blk], 1.1, 1.4), home: fit(ringP(S.yHi + ts), 1.35, 1.45) }); }
+    Object.assign(S, { rows, cols, side, wide: fit([...ringP(S.top), ...blk], 1.1, 1.4), home: fit(ringP(S.yHi + ts), 1.35, 1.45) }); }
   // はじめの k0 棟：器に引き込んでから、切って・踏んで板にする（切る前は 1 つの箱に見えるよう、切れ目の番号を同じにしておく）。k＝何枚に切るか
   const spots = ringPts(k0, 0.7); S.nat = [];
   for (let u = 0; u < k0; u++) { const k = u === 0 ? 6 : 4, hs = unit.hh / k, g = new THREE.BoxGeometry(unit.d, hs, unit.w); g.translate(0, hs / 2, 0); idAttr(g, (236 - u * 3) / 255);
@@ -609,8 +628,8 @@ function buildSlab() {
   pile.T = { pop: 0.12, lidOut: 1.45, first: S.nat[0].st, fracLand: S.fracLand ?? Infinity, sq0: Infinity, sq1: Infinity, back: Infinity, cut: S.cut ?? Infinity, slam, look0: slam + 0.4, look1: slam + 1.35, res0: slam + 1.85, res1: slam + 2.75, band: slam + 2.15, ui: slam + 2.6, last5: lastFull };
   // 数え上げ（見出しの数・音）：器の中に板が 1 枚できるごとに 1。端数の 1 棟も、入った時は 1 と数え（8.90 なら 9）、切ってから 8.90
   pile.n = nLine; pile.land = new Float32Array([...S.nat.map((N) => N.st), ...S.rest.map((R) => R.land)]); pile.xyz = new Float32Array(nLine * 3); pile.cs = new Float32Array(nLine * 2);
-  for (let i = 0; i < nLine; i++) pile.xyz.set([HOME.x, base + (i + 1) * ts - unit.hh, HOME.z], i * 3);
-  pile.im.count = 0; pile.topY = HLOD; pile.fracPos = new THREE.Vector3(HOME.x, HLOD, HOME.z);
+  for (let i = 0; i < nLine; i++) pile.xyz.set([HOME.x, S.lv(i + 1) - unit.hh, HOME.z], i * 3);
+  pile.im.count = 0; pile.topY = S.top; pile.fracPos = new THREE.Vector3(HOME.x, S.top, HOME.z);
   S.gapS = undefined; pile.slab = S;
 }
 function setUnit(u, mode = top) { unit = u; if (u !== SAMPLE && u !== DOME_U && !u.towerU) lastU = u; buildHero(mode); buildPile(); }
@@ -624,7 +643,8 @@ let fitMemo = { k: '', v: null };
 function stillOf(u) {
   const k = TG.key + '|' + u.key; if (fitMemo.k === k) return fitMemo.v;
   const r = DVOL / u.vol, n = Math.floor(r + 1e-9);
-  const why = n > CAP ? 'many' : r < 1 - 1e-9 || u.area > AREA * 1.001 ? 'big' : u.hh > HLOD * 1.02 && (TG.dome || n > SLAB_MAX) ? 'tall' : !TG.dome && !TG.ward && n > SLAB_MAX && !gridCols(u, 0.94, true).length ? 'shape' : null;
+  const slab = !TG.ward && n >= 1 && n <= SLAB_BIG;   // 12-05：形が合わない物は、板にして積めば見せられる（東京ドームの器でも。屋根の下を同じかさずつに分ける）
+  const why = n > CAP ? 'many' : r < 1 - 1e-9 ? 'big' : slab ? null : u.area > AREA * 1.001 ? 'big' : u.hh > HLOD * 1.02 && (TG.dome || n > SLAB_MAX) ? 'tall' : !TG.dome && !TG.ward && n > SLAB_MAX && !gridCols(u, 0.94, true).length ? 'shape' : null;
   const v = why ? { why, r } : null; fitMemo = { k, v }; return v;
 }
 const volTxt = (v) => (v >= 1e5 ? (v / 1e4).toFixed(1) + ' 万' : fmt(v));
@@ -827,13 +847,13 @@ function plateGeo(ring, y0, y1, id) { const o = { pos: [], nor: [], ids: [], bid
 function mensekiWipe() { for (const m of [...areaG.children]) { areaG.remove(m); m.geometry?.dispose(); } }
 function mensekiBuild() {
   mensekiWipe(); areaG.position.set(HOME.x, 0, HOME.z); areaG.rotation.y = -TG.ang;   // areaG の中は「測りたい物の長い向き」にそろえた座標（u＝長い向き、v＝それと直角）
-  const n = AREA / unit.area, kU = Math.sqrt(unit.area / (unit.d * unit.w)), cd = unit.d * kU, cw = unit.w * kU;   // ものさしの「同じ広さの四角」（縦横の比は今の d：w）
+  const n = AREA / unit.area, K = n > MS_CAP ? Math.ceil(Math.sqrt(n / 4000)) : 1, kU = Math.sqrt(unit.area / (unit.d * unit.w)), cd = unit.d * kU * K, cw = unit.w * kU * K;   // 12-05：数が多すぎる時は、K × K 個をまとめた 1 枚で敷く（1 枚＝K² 個分）   // ものさしの「同じ広さの四角」（縦横の比は今の d：w）
   // 外形の線で測った広さと、PLATEAU の属性の足元の広さが少し違う時は、外形をその分だけ伸び縮みさせて、敷いた数と答えを合わせる（15% より違う時はそのまま）
   const ca = Math.cos(TG.ang), sa = Math.sin(TG.ang), A0 = ringArea(RING), s0 = A0 > 0 ? Math.sqrt(AREA / A0) : 1, sc = Math.abs(s0 - 1) < 0.15 ? s0 : 1;
   const P = RING.map(([x, z]) => [(x * ca + z * sa) * sc, (-x * sa + z * ca) * sc]);
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const [u, v] of P) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-  const th = Math.max(0.08, RM * 0.012), base = TG.ward ? HLOD + 1.5 : Math.max(DH, HLOD) * 0.004 + 0.06, mode = n < 1 - 1e-9 ? 'lay' : n > MS_CAP ? 'still' : 'tile';
-  const M = ms = { u0, u1, n, cd, cw, mode, st: 'home', t0: clock, auto: GO, prev: -1, cells: [], base, th, drop: Math.max(6, RM * 0.5), shown: 0, landedK: 0, im: null, plate: null, ext: RMAX, sum: 0, heroWhite: false, pBase: base };
+  const th = Math.max(0.08, RM * 0.012), base = TG.ward ? HLOD + 1.5 : Math.max(DH, HLOD) * 0.004 + 0.06, mode = n < 1 - 1e-9 ? 'lay' : 'tile';
+  const M = ms = { K, u0, u1, n, cd, cw, mode, st: 'home', t0: clock, auto: GO, prev: -1, cells: [], base, th, drop: Math.max(6, RM * 0.5), shown: 0, landedK: 0, im: null, plate: null, ext: RMAX, sum: 0, heroWhite: false, pBase: base };
   if (mode === 'tile') {
     for (let j = 0; v0 + j * cw < v1 - 1e-6; j++) for (let i = 0; u0 + i * cd < u1 - 1e-6; i++) {
       const a0 = u0 + i * cd, b0 = v0 + j * cw, c = clipRect(P, a0, b0, a0 + cd, b0 + cw); if (c.length < 3) continue;
@@ -841,9 +861,9 @@ function mensekiBuild() {
       M.cells.push({ i, j, a0, b0, c, f, full: f > 0.9995 });
     }
     M.cells.sort((a, b) => a.j - b.j || (a.j % 2 ? b.i - a.i : a.i - b.i));   // 角から、列ごとに行って戻る
-    M.intro = ACT && !!mjv && M.cells.length >= 2; M.I = { J0: 0.45, S0: 1.05, S1: 1.4, R1: 1.95, F0: 2.45 };   // 12-02：敷く前に、横の 1 個をメジャー君が踏んで平らにし、同じ広さの四角 1 枚に変えて、1 枚目として敷く
+    M.intro = ACT && !!mjv && M.cells.length >= 2 && M.K === 1; M.I = { J0: 0.45, S0: 1.05, S1: 1.4, R1: 1.95, F0: 2.45 };   // 12-02：敷く前に、横の 1 個をメジャー君が踏んで平らにし、同じ広さの四角 1 枚に変えて、1 枚目として敷く
     const N = M.cells.length, dur = clamp(0.35 * N, 0.8, 0.9 + 0.13 * Math.sqrt(N)), first = M.intro ? 3.15 : 1.35;
-    M.cells.forEach((c, k) => { c.land = first + dur * (N > 1 ? Math.pow(k / (N - 1), 0.85) : 0); M.sum += c.f; });
+    M.cells.forEach((c, k) => { c.land = first + dur * (N > 1 ? Math.pow(k / (N - 1), 0.85) : 0); M.sum += c.f * K * K; });
     const fulls = M.cells.filter((c) => c.full);
     if (fulls.length) { const g = new THREE.BoxGeometry(cd, th, cw); g.translate(0, th / 2, 0); const ids = new Float32Array(fulls.length); for (let k = 0; k < ids.length; k++) ids[k] = (3 + (k * 37) % 230) / 255; g.setAttribute('aId', new THREE.InstancedBufferAttribute(ids, 1));
       const im = new THREE.InstancedMesh(g, yellow.clone(), fulls.length); im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.array.fill(0); areaG.add(im); M.im = im; fulls.forEach((c, k) => { c.inst = k; }); }
@@ -868,7 +888,7 @@ function mensekiItems(t) {   // 四角・札の姿勢。返すのは、着いた
   if (M.mode === 'tile') {
     const arr = M.im ? M.im.instanceMatrix.array : null;
     for (const c of M.cells) {
-      const d = t - c.land, vis = M.intro && c === M.cells[0] ? d >= 0 : d > -MFALL; if (d >= 0) { k++; sum += c.f; }   /* 1 枚目は、横から飛んでくる四角が着いた所で入れ替わる */
+      const d = t - c.land, vis = M.intro && c === M.cells[0] ? d >= 0 : d > -MFALL; if (d >= 0) { k++; sum += c.f * M.K * M.K; }   /* 1 枚目は、横から飛んでくる四角が着いた所で入れ替わる */
       let y = M.base, s = vis ? 1 : 0; if (vis && d < 0) { const q = (d + MFALL) / MFALL; y += M.drop * (1 - q * q); } else if (vis && d < SETTLE) s = 1 + 0.05 * Math.exp(-d * 15) * Math.cos(d * 34);
       if (c.inst != null) { const o = c.inst * 16; arr[o] = s; arr[o + 5] = vis ? 1 : 0; arr[o + 10] = s; arr[o + 12] = c.a0 + M.cd / 2; arr[o + 13] = y; arr[o + 14] = c.b0 + M.cw / 2; arr[o + 15] = 1; }
       else { c.mesh.visible = vis; c.mesh.position.y = y; }
@@ -876,7 +896,8 @@ function mensekiItems(t) {   // 四角・札の姿勢。返すのは、着いた
     if (M.im) M.im.instanceMatrix.needsUpdate = true;
   } else if (M.mode === 'lay') {
     const q1 = ease(clamp((t - 0.35) / 0.65, 0, 1)), q2 = ease(clamp((t - T.first) / 0.9, 0, 1));
-    if (t >= 0.35 && !M.heroWhite) { for (const m of hero.children) m.material = shellM; M.heroWhite = true; }
+    if (t >= 0.35 && !M.heroWhite) { const fp = unit.geo && unit.fp; if (fp) { for (const m of [...hero.children]) { hero.remove(m); m.geometry.dispose(); } const m = new THREE.Mesh(plateGeo(fp, 0, unit.hh, 236), shellM); m.castShadow = true; hero.add(m); }   // 12-05：LOD2 の形をそのままつぶすと、重なった面がちらつくので、足元の板に替える
+      for (const m of hero.children) m.material = shellM; M.heroWhite = true; }
     hero.scale.set(1, lerp(1, 0.004, q1), 1); hero.position.set(lerp(housePos.x, HOME.x, q2), housePos.y, lerp(housePos.z, HOME.z, q2)); hero.rotation.y = lerp(rad(-38), -TG.ang, q2);
     M.plate.visible = t >= 0.95; M.plate.position.y = M.pBase; { const d = t - 0.95, e = d >= 0 && d < SETTLE ? Math.exp(-d * 15) * Math.cos(d * 34) : 0; M.plate.scale.set(1 + 0.04 * e, 1, 1 + 0.04 * e); }
     if (t >= T.first + 0.9) { k = 1; sum = M.n; }
@@ -1162,12 +1183,16 @@ function furuShot(name) {
       const c = mk0([mx + rx * dc, top * 0.42, mz + rz * dc], 246, portrait ? 17 : 14, (s1 - s0) * 1.5, top * (portrait ? 1.5 : 1.3)), o = c.pos.clone().sub(c.tgt), dm = 900 * Math.max(1, SR, DH / 200);
       if (o.length() > dm) c.pos.copy(c.tgt).add(o.setLength(dm)); return c; }   // 縦長の画面では横に収めると遠くなりすぎ、霧で消えるので上限（板にする時と同じ）
     case 'ovHero': { const O = ov, hu = Math.max(unit.d, unit.w) / 2, top = O.rim + O.TH * O.fit; return mk0([housePos.x, top * 0.45, housePos.z], 246, portrait ? 17 : 14, Math.max(hu * 3.4, 40 * SR), top * (portrait ? 1.6 : 1.4)); }
+    case 'tallRes': { const TH = TOPH(); return mk0([HOME.x, TH * 0.5, HOME.z], 238, 12, RMAX * 2 * 4, TH * 1.35); }   // 細くて背の高い器の結果：器の全体だけ（遠くから引くと霧で消える）
+    case 'track': {   // 12-05：細くて背の高い器（スカイツリーなど）は、全体を入れると線にしか見えないので、積もっていく山のてっぺんを追う
+      const n = showing() ? Math.min(landedAt(ts()), pile.n) : 0, topY = n ? 0.45 + (pile.cells[n - 1].L + 1) * pile.lh : 0, hw = Math.max(RMAX * 2 * 3.2, unit.hh * 10, 40), y = Math.max(topY - hw * 0.2, hw * 0.42);
+      return mk0([HOME.x, Math.min(y, TOPH()), HOME.z], 238, 16, Math.max(RMAX * 2 * 3, hw * 0.8), hw); }
     default: return mk([HOME.x, (portrait ? -8 : 4) * SV, HOME.z], 240, 23, portrait ? 250 : 370, 330, 3.3);
   }
 }
 function furuPose() {
   const t = showing() ? ts() : -1, T = pile.T;
-  const S = pile.slab, O = showing() ? ov : null, KF = O ? [[-1e9, 'intro'], [0.15, 'intro'], [1.0, 'ovAll'], [O.T.carry1, 'ovAll'], [O.T.jump + 0.2, 'ovHero'], [O.T.slam + 0.3, 'ovHero'], [O.T.res1, 'ovEnd'], [1e9, 'ovEnd']] : S ? [[-1e9, 'intro'], [0.15, 'intro'], [1.1, 'slabWide'], [S.mold1, 'slabWide'], [S.nat[0].hop + 0.3, 'slab1'], [S.nat[0].end, 'slab1'], [S.nat[0].end + 0.6, 'slabWide'], [S.empty, 'slabWide'], [S.empty + 0.8, 'slabHome'], [T.slam + 0.3, 'slabHome'], [T.res1, 'result'], [1e9, 'result']] : [[-1e9, 'intro'], [0.15, 'intro'], [2.5, 'wide'], [Math.max(3, T.last5 - 0.6), 'wide2'], [T.last5 + 0.2, 'summit'],
+  const S = pile.slab, O = showing() ? ov : null, slim = !S && !O && TOPH() > RMAX * 2, KF = slim ? [[-1e9, 'intro'], [0.15, 'intro'], [1.4, 'track'], [T.slam + 0.4, 'track'], [T.res1, 'tallRes'], [1e9, 'tallRes']] : O ? [[-1e9, 'intro'], [0.15, 'intro'], [1.0, 'ovAll'], [O.T.carry1, 'ovAll'], [O.T.jump + 0.2, 'ovHero'], [O.T.slam + 0.3, 'ovHero'], [O.T.res1, 'ovEnd'], [1e9, 'ovEnd']] : S ? [[-1e9, 'intro'], [0.15, 'intro'], [1.1, 'slabWide'], [S.mold1, 'slabWide'], [S.nat[0].hop + 0.3, 'slab1'], [S.nat[0].end, 'slab1'], [S.nat[0].end + 0.6, 'slabWide'], [S.empty, 'slabWide'], [S.empty + 0.8, 'slabHome'], [T.slam + 0.3, 'slabHome'], [T.res1, 'result'], [1e9, 'result']] : [[-1e9, 'intro'], [0.15, 'intro'], [2.5, 'wide'], [Math.max(3, T.last5 - 0.6), 'wide2'], [T.last5 + 0.2, 'summit'],
     ...(pile.push ? [[pile.push.tL - 0.25, 'summit'], [pile.push.tL + 0.3, 'push'], [pile.push.tP + 0.2, 'push'], [T.slam + 0.35, 'summit2']] : T.noFrac ? [[T.slam + 0.05, 'summit'], [T.slam + 0.35, 'summit2']] : [[T.fracLand - 0.45, 'summit'], [T.sq0, 'cut'], [T.cut + 0.12, 'cut'], [T.slam + 0.3, 'summit2']]),
     [T.look0 + (OLDFURU ? 0 : 0.3), 'summit2'], ...(OLDFURU ? [[T.look1, 'lookup'], [T.res0, 'lookup']] : []), [T.res1, 'result'], [1e9, 'result']];   // 決まりのあとは、見上げる回り込みをせず、大きな数が見出しへ縮む間に結果の構図へ
   for (let j = 2; j < KF.length - 1; j++) KF[j][0] = Math.max(KF[j][0], KF[j - 1][0] + 0.05);   // 数が少ない時も、時刻が後戻りしないように
@@ -1477,7 +1502,8 @@ function drawMensekiHead(hp, haloC, by) {
   }
   const t = clock - ms.t0, T = ms.T, small = ms.n < 0.095, txt = small ? fmt(1 / ms.n) : tsNum(ms.n), tail = small ? ' 分の 1' : ' ' + unit.ctr + '分';
   if (t < T.first) { ui.globalAlpha = 1 - clamp((t - T.first + 0.3) / 0.3, 0, 1); rich(q, W / 2, L.headY, 'center', haloC); ui.globalAlpha = 1; }
-  else if (t < T.slam && ms.mode === 'tile') { const px = hp * 2.5 * (1 + 0.16 * countPulse), s = ms.n >= 10 ? fmt(Math.floor(ms.shown + 1e-6)) : ms.shown.toFixed(2); rich([{ t: s, font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC); }
+  else if (t < T.slam && ms.mode === 'tile') { const px = hp * 2.5 * (1 + 0.16 * countPulse), s = ms.n >= 10 ? fmt(Math.floor(ms.shown + 1e-6)) : ms.shown.toFixed(2); rich([{ t: s, font: num(px) }, { t: ' ' + unit.ctr, font: jp(px * 0.36), dy: -px * 0.06 }], W / 2, L.headY + hp, 'center', haloC);
+    if (ms.K > 1) subText('多いので、' + fmt(ms.K * ms.K) + ' ' + unit.ctr + 'ずつまとめた 1 枚で敷いた', L.headY + hp * 1.55, jp(hp * 0.52, 700), SUB, haloC); }
   if (t >= T.slam && t < T.res0 + 0.5) {   // 決まり：1 回だけ弾んで、上へ戻る
     const k = outBack(clamp((t - T.slam) / 0.32, 0, 1), 2.6), out = ease(clamp((t - T.slam - 0.55) / 0.6, 0, 1));
     ui.font = num(100); const base = ui.measureText(txt).width + 100 * 0.62 * 2.1, big = (W * (L.portrait ? 0.9 : 0.74)) / base * 100, small2 = hp * 2.5, px = lerp(big * (0.55 + 0.45 * k), small2, out), y = lerp(H * 0.42 + px * 0.3, L.headY + hp, out);
@@ -1491,7 +1517,9 @@ function drawMensekiHead(hp, haloC, by) {
 }
 function drawMenseki() {   // 1 に満たない時：重ねた足元に「ここまで 0.28」
   if (!ms || ms.mode !== 'lay' || ms.st === 'home' || fs === 'ret') return; const a = clamp((clock - ms.t0 - ms.T.slam) / 0.3, 0, 1); if (a <= 0) return;
-  const p = S3(HOME.x, ms.pBase, HOME.z); ui.globalAlpha = a; inkTag(p.x, p.y - 30, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: ms.n < 0.095 ? '1/' + fmt(1 / ms.n) : ms.n.toFixed(2), font: num(17), fill: TAPE }]); ui.globalAlpha = 1;
+  const p = S3(HOME.x, ms.pBase, HOME.z), e = S3(HOME.x + RMAX, ms.pBase, HOME.z), rr = Math.hypot(e.x - p.x, e.y - p.y), tiny = rr < 26; ui.globalAlpha = a;
+  if (tiny) { const R = Math.max(rr + 7, 13) * (1 + 0.25 * Math.exp(-(clock - ms.t0 - ms.T.slam) * 5)); ui.strokeStyle = RED; ui.lineWidth = 3; ui.beginPath(); ui.arc(p.x, p.y, R, 0, 7); ui.stroke(); ui.beginPath(); ui.moveTo(p.x - R * 0.7, p.y - R * 0.7); ui.lineTo(p.x - 46, p.y - 58); ui.stroke(); }   // 12-05：測りたい物の足元が小さすぎて札に隠れる時は、赤い丸で囲み、札は線でつないで外へ
+  inkTag(tiny ? p.x - 46 : p.x, tiny ? p.y - 74 : rr < 70 ? p.y - rr * 0.8 - 26 : p.y - 30, [{ t: 'ここまで ', font: jp(12.5, 700), fill: TAPE }, { t: ms.n < 0.095 ? '1/' + fmt(1 / ms.n) : ms.n.toFixed(2), font: num(17), fill: TAPE }]); ui.globalAlpha = 1;
 }
 function drawTsumu() {   // テープの上の札「高さ 54.8 m」（テープ自体はメジャー君の体から出ている）
   if (!tm || tm.st === 'home' || fs === 'ret') return; const t = clock - tm.t0, na = ACT && mjv && tm.Ts != null;
@@ -1513,7 +1541,7 @@ function ensureTowerUnits(d) {
     const c = d[id];
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c.tower), 3)); g.computeVertexNormals();
     const xs = c.ring.map((q) => q[0]), zs = c.ring.map((q) => q[1]), A = ringArea(c.ring);
-    TOWER_U[id] = { key: 'twU:' + id, towerU: true, name: c.name, label: c.name, ctr: '個', tag: c.name, d: Math.max(...xs) - Math.min(...xs), w: Math.max(...zs) - Math.min(...zs), hh: c.h, h: c.h, hSrc: c.name + 'も PLATEAU の LOD2 の形', area: A, vol: A * c.h, fl: 1, ring: null, geo: g };
+    TOWER_U[id] = { key: 'twU:' + id, towerU: true, name: c.name, label: c.name, ctr: '個', tag: c.name, d: Math.max(...xs) - Math.min(...xs), w: Math.max(...zs) - Math.min(...zs), hh: c.h, h: c.h, hSrc: c.name + 'も PLATEAU の LOD2 の形', area: A, vol: A * c.h, fl: 1, ring: null, fp: c.ring, geo: g };   // fp＝足元の外形（敷く時に、つぶした形の代わりに使う）
   }
   CASTLE_U = TOWER_U.nagoyajo ?? null;
 }
@@ -1668,8 +1696,8 @@ function pickBack(r, u = null) {   // 来た場面へ戻る（u＝新しいも�
   pickHome(); return enterFuru(u ?? (r.role !== 'U' ? r.keepU : null), WAIT, r.from);
 }
 // おすすめの比べ：測りたい物・ものさし・タブを替えて待機画面へ（置くはそのまま駅へ）
-async function runPreset(i) {
-  const c = typeof i === 'object' ? i : PRESETS[i];   // 確かめ用に、一覧に無い組み合わせも渡せる if (busy()) return; if (c.T === 'ward') { return void chooseWard(); } if (top === 'nazoru') nzLeave();
+async function runPreset(i) {   // i＝一覧の番号（確かめ用に、一覧に無い組み合わせ { tab, T, U } も渡せる）
+  const c = typeof i === 'object' ? i : PRESETS[i]; if (busy()) return; if (c.T === 'ward') { return void chooseWard(); } if (top === 'nazoru') nzLeave();
   let T = DOME_T;
   if (c.T.startsWith('tw:') || c.U.startsWith('tw:') || c.U === 'castle') { const d = await getTowers().catch(() => null); if (!d || busy()) return; ensureTowerUnits(d); if (c.T.startsWith('tw:')) T = towerTarget(c.T.slice(3), d[c.T.slice(3)]); }
   if (c.T.startsWith('b:')) { if (Wd !== city) { setWorld(city); pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; camT.set(HOME.x, 0, HOME.z); farVeil = 1; lastPlace = null; } const bi = B.findIndex((b) => b.name === c.T.slice(2)); if (bi >= 0) T = (cityT[bi] ??= targetFromBuilding(bi)) ?? DOME_T; }
@@ -1743,8 +1771,8 @@ function rideStep(t, T, n, ev) {
 }
 // 板にして積む（4c）の動き。t＝見せ場の秒
 const slabFront = () => pile.slab.front;
-const rimAt = (f, y = HLOD) => { const q = ringAt(1, f); return { x: HOME.x + q.x, y, z: HOME.z + q.z }; };
-const slabLift = (t) => { const S = pile.slab; return S.base + S.nat.reduce((a, N) => a + clamp((t - N.st) / 0.3, 0, 1), 0) * S.ts; };   // まだ板になっていない箱の足元（できた板の上）
+const rimAt = (f, y = pile?.slab?.rimY ?? HLOD) => { const q = ringAt(1, f); return { x: HOME.x + q.x, y, z: HOME.z + q.z }; };
+const slabLift = (t) => { const S = pile.slab; return S.lvf(S.nat.reduce((a, N) => a + clamp((t - N.st) / 0.3, 0, 1), 0)); };   // まだ板になっていない箱の足元（できた板の上）
 const cutGap = (N) => Math.min(1.2, N.hs * 0.12);
 function slabStep(t, T, ev) {
   const S = pile.slab, ts = S.ts, lift = slabLift(t);
@@ -1753,7 +1781,7 @@ function slabStep(t, T, ev) {
   const appear = (j) => { const dl = t - S.lineAt(j); if (dl < -FALL) return null; let y = 0, sx = 1, sy = 1; if (dl < 0) { const q = (dl + FALL) / FALL; y = DROP * 0.5 * (1 - q * q); } else if (dl < SETTLE) { const e = Math.exp(-dl * 15) * Math.cos(dl * 34); sy = 1 - 0.18 * e; sx = 1 + 0.08 * e; } return { y, sx, sy }; };
   S.line.forEach((_, j) => ev(S.lineAt(j), () => SND.koto(j, 0.45)));
   S.nat.forEach((N, u) => {
-    const ap = appear(u), y0 = S.base + u * ts, ff = N.fly1 - N.fly0 - N.k * 0.04;
+    const ap = appear(u), y0 = S.lv(u), ff = N.fly1 - N.fly0 - N.k * 0.04;
     let bx = N.line.x, bz = N.line.z, by = ap ? ap.y : 0, bry = N.line.ry, bsx = ap ? ap.sx : 1, bsy = ap ? ap.sy : 1;   // 箱の足元：列 → 器の中へ跳ぶ（テープで引かれて）→ できた板の上
     if (t >= N.enter0) { const q = clamp((t - N.enter0) / (N.enter1 - N.enter0), 0, 1), e = ease(q); bx = lerp(N.line.x, N.P.x, e); bz = lerp(N.line.z, N.P.z, e); by = lerp(0, lift, e) + (unit.hh * 0.35 + 12 * SV) * Math.sin(Math.PI * q); bry = lerp(N.line.ry, -TG.ang, e); bsx = bsy = 1;
       if (q >= 1) { by = lift; const d = t - N.enter1; if (d < SETTLE) { const ee = Math.exp(-d * 15) * Math.cos(d * 34); bsy = 1 - 0.2 * ee; bsx = 1 + 0.09 * ee; } } }
@@ -1767,7 +1795,7 @@ function slabStep(t, T, ev) {
         x = lerp(bx, Q.x, e); z = lerp(bz, Q.z, e); y = lerp(y, y0, e) + arc; ry = -TG.ang + (1 - e) * (s % 2 ? 1 : -1) * 2.2;
         if (q >= 1) { const d = t - f1; if (d < SETTLE) { const ee = Math.exp(-d * 15) * Math.cos(d * 34); sy = 1 - 0.25 * ee; sx = 1 + 0.1 * ee; } }
       }
-      if (t >= N.st - 0.04) { const q = easeOut(clamp((t - N.st + 0.04) / 0.2, 0, 1)); sy = lerp(sy, ts / N.hs * 0.9, q); sx = lerp(sx, N.grow, q); y = y0; }   // 踏まれて、のびる
+      if (t >= N.st - 0.04) { const q = easeOut(clamp((t - N.st + 0.04) / 0.2, 0, 1)); sy = lerp(sy, S.th(u) / N.hs * 0.9, q); sx = lerp(sx, N.grow, q); y = y0; }   // 踏まれて、のびる
       m.position.set(x, y, z); m.rotation.y = ry; m.scale.set(sx, sy, sx);
     });
     const L = S.L[u]; L.visible = t >= N.st;   // その棟の板：踏まれた所から、下から湧くように
@@ -1777,10 +1805,10 @@ function slabStep(t, T, ev) {
     ev(N.fly0, () => SND.whoosh(0.45, true)); ev(N.st, () => { SND.thump(1); SND.squeeze(); kick = 1; });
   });
   S.rest.forEach((R) => {   // 残り：列から浮いて、空中で板になって、器へ降りる
-    const ap = appear(R.j), m = R.m, isF = R.j >= NW, Ls = isF ? S.fr.g : S.L[R.j], yb = isF ? S.fr.yb : S.base + R.j * ts;
+    const ap = appear(R.j), m = R.m, isF = R.j >= NW, Ls = isF ? S.fr.g : S.L[R.j], yb = isF ? S.fr.yb : S.lv(R.j);
     if (!ap || t >= R.swap) m.visible = false;
     else { m.visible = true; let x = R.line.x, z = R.line.z, y = ap.y, sx = ap.sx, sy = ap.sy, ry = R.line.ry;
-      if (t >= R.go) { const q = clamp((t - R.go) / (R.swap - R.go), 0, 1), e = ease(q); x = lerp(R.line.x, HOME.x, e); z = lerp(R.line.z, HOME.z, e); y = S.yHi * easeOut(q); ry = lerp(R.line.ry, -TG.ang, e); sy = lerp(1, ts / unit.hh, e); sx = lerp(1, S.gAll, e); }
+      if (t >= R.go) { const q = clamp((t - R.go) / (R.swap - R.go), 0, 1), e = ease(q); x = lerp(R.line.x, HOME.x, e); z = lerp(R.line.z, HOME.z, e); y = S.yHi * easeOut(q); ry = lerp(R.line.ry, -TG.ang, e); sy = lerp(1, S.th(R.j) / unit.hh, e); sx = lerp(1, S.gAll, e); }
       m.position.set(x, y, z); m.rotation.y = ry; m.scale.set(sx, sy, sx); }
     Ls.visible = t >= R.swap;
     if (Ls.visible) { const d = t - R.land; if (d < 0) { const q = clamp((t - R.swap) / (R.land - R.swap), 0, 1); Ls.position.y = yb + (S.yHi - yb) * (1 - q * q); Ls.scale.set(1, 1, 1); } else { Ls.position.y = yb; const e = d < SETTLE ? Math.exp(-d * 15) * Math.cos(d * 34) : 0; Ls.scale.set(1, 1 - 0.3 * e, 1); } }
@@ -1788,8 +1816,8 @@ function slabStep(t, T, ev) {
   });
   if (S.fr) {   // 端数：縁より上に出た分をテープで切る（切り口は赤）
     const F = S.fr; F.cap.visible = t >= S.cut;
-    if (t >= S.cut) { const q = t - S.cut; _v.setFromMatrixColumn(camera.matrixWorld, 0); F.off.position.set(-_v.x * 60 * SR * q, S.f * ts + 14 * SV * q - 60 * SV * q * q, -_v.z * 60 * SR * q); F.off.rotation.set(q * 1.6, 0, q * 0.9); F.off.visible = q < 2; }
-    else { F.off.position.set(0, S.f * ts, 0); F.off.rotation.set(0, 0, 0); F.off.visible = true; }
+    if (t >= S.cut) { const q = t - S.cut; _v.setFromMatrixColumn(camera.matrixWorld, 0); F.off.position.set(-_v.x * 60 * SR * q, S.offY + 14 * SV * q - 60 * SV * q * q, -_v.z * 60 * SR * q); F.off.rotation.set(q * 1.6, 0, q * 0.9); F.off.visible = q < 2; }
+    else { F.off.position.set(0, S.offY, 0); F.off.rotation.set(0, 0, 0); F.off.visible = true; }
     ev(S.fracLand, () => { SND.thump(0.9); kick = 0.6; });
   }
   if (!S.mold && t >= S.look0) S.mold = moldTape(slabFront());   // 型：縁の上に貼るテープ（3D なので、手前の箱に正しく隠れる）
@@ -1801,7 +1829,7 @@ function moldTape(f0) {   // 外形の縁に沿った帯（f0 から 1 周）
   for (let j = 0; j < n; j++) { const a = ringAt(1, f0 + j / n), b = ringAt(1, f0 + (j + 1) / n), ra = Math.hypot(a.x, a.z) || 1, rb = Math.hypot(b.x, b.z) || 1, ai = [a.x * (1 - w / 2 / ra), a.z * (1 - w / 2 / ra)], ao = [a.x * (1 + w / 2 / ra), a.z * (1 + w / 2 / ra)], bi = [b.x * (1 - w / 2 / rb), b.z * (1 - w / 2 / rb)], bo = [b.x * (1 + w / 2 / rb), b.z * (1 + w / 2 / rb)];
     for (const q of [ai, ao, bo, ai, bo, bi]) { pos.push(q[0], 0, q[1]); nor.push(0, 1, 0); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); idAttr(g, 241 / 255);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: TAPE, side: THREE.DoubleSide })); m.position.set(HOME.x, HLOD + 0.35, HOME.z); m.userData.n = n; m.visible = false; slabG.add(m); return m;
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: TAPE, side: THREE.DoubleSide })); m.position.set(HOME.x, (pile?.slab?.rimY ?? HLOD) + 0.35, HOME.z); m.userData.n = n; m.visible = false; slabG.add(m); return m;
 }
 // メジャー君：手前の縁に立ち、列の箱をテープで引き込む → 縁を走って型を取る → 箱に乗って切る → 板の上に跳び乗って踏む → 次の箱を引き込む → 縁へ戻る → 端数を切る
 function slabMj(t, T, ev) {
@@ -1813,15 +1841,15 @@ function slabMj(t, T, ev) {
     const a = S3(g.x, g.y, g.z), b = rimAt(fr + k + 0.01), bs = S3(b.x, b.y, b.z); if (Math.abs(bs.x - a.x) > 0.3) mjs.vflip = bs.x > a.x ? 1 : -1; }
   else if (N && t >= N.hop && t < N.fly0) { key = 'top' + u; g = { x: N.P.x, y: lift + N.k * N.hs + cutGap(N) * N.cuts.filter((c) => t >= c).length, z: N.P.z }; follow = true; hopH = 50; }
   else if (N && t >= N.fly0 && t < N.st - 0.24) { key = 'low' + u; g = { x: N.P.x, y: lift, z: N.P.z }; hopH = 20; }
-  else if (N && t >= N.st - 0.24) { key = 'stomp' + u; g = { x: HOME.x, y: S.base + (u + 1) * S.ts, z: HOME.z }; hopH = 90; }
-  else if (N && u > 0) { key = 'stomp' + (u - 1); g = { x: HOME.x, y: S.base + u * S.ts, z: HOME.z }; }   // 次の箱を引き込む間は、板の上のまま
+  else if (N && t >= N.st - 0.24) { key = 'stomp' + u; g = { x: HOME.x, y: S.lv(u + 1), z: HOME.z }; hopH = 90; }
+  else if (N && u > 0) { key = 'stomp' + (u - 1); g = { x: HOME.x, y: S.lv(u), z: HOME.z }; }   // 次の箱を引き込む間は、板の上のまま
   if (!mjs.out || S.mk !== key) { mjGo(g, -1); mjs.noStub = true; mjs.hopH = hopH; S.mk = key; } else if (follow && !mjs.wFrom) mjs.wTo = g;
   mjs.view = view; mjs.walk = view ? clock * 22 : null;
   const pullTo = (E, k) => Object.assign(tape, { on: k > 0.02, ex: lerp(L.tail.x, E.x, k), ey: lerp(L.tail.y, E.y, k) });
   for (const M of S.nat) if (t >= M.enter0 - 0.14 && t < M.enter1 + 0.08) { const p = M.sl[M.k - 1].position, E = S3(p.x, p.y + M.hs, p.z); pullTo(E, t < M.enter0 ? easeOut((t - M.enter0 + 0.14) / 0.14) : t > M.enter1 ? 1 - (t - M.enter1) / 0.08 : 1); }   // 列の箱を、テープで引っかけて引き込む
   for (const R of S.rest) if (t >= R.go - 0.1 && t < R.swap) { const p = R.m.position, E = S3(p.x, p.y + unit.hh * R.m.scale.y, p.z); pullTo(E, t < R.go ? easeOut((t - R.go + 0.1) / 0.1) : 1); }   // 残りも、テープで引き上げる
   for (const M of S.nat) M.cuts.forEach((c, j) => { const d = t - c; if (d < -0.08 || d > 0.1) return; const half = Math.max(unit.d, unit.w) * 0.8, h = lift + unit.hh * (M.k - 1 - j) / M.k, E = S3(M.P.x - _v.x * half, h, M.P.z - _v.z * half); pullTo(E, Math.sin(Math.PI * clamp((d + 0.08) / 0.18, 0, 1))); });   // 箱を切る刃
-  if (S.cut != null && t >= S.cut - 0.16 && t < S.cut + 0.24) { const p = rimAt(fr + 0.5, HLOD + 0.3), E = S3(p.x, p.y, p.z); pullTo(E, t < S.cut ? easeOut((t - S.cut + 0.16) / 0.16) : 1 - easeOut((t - S.cut - 0.06) / 0.18)); }   // 端数を切る刃
+  if (S.cut != null && t >= S.cut - 0.16 && t < S.cut + 0.24) { const p = S.dm ? { x: HOME.x, y: DH + 0.3, z: HOME.z } : rimAt(fr + 0.5, HLOD + 0.3), E = S3(p.x, p.y, p.z); pullTo(E, t < S.cut ? easeOut((t - S.cut + 0.16) / 0.16) : 1 - easeOut((t - S.cut - 0.06) / 0.18)); }   // 端数を切る刃
   ev(S.look0, () => mjSay(LINES.slabMisfit())); ev(S.mold0, () => { mjSay(LINES.slabMold()); SND.zip(0.4); }); ev(S.mold1, () => { SND.latch(); kick = 0.6; });
   ev(N0.hop + 0.1, () => mjSay(LINES.slabCut())); ev(N0.st, () => mjSay(LINES.slabPress())); if (S.rest.length > (S.f ? 1 : 0)) ev(S.rest0, () => mjSay(LINES.slabRest()));
   if (S.cut != null) { ev(S.fracLand + 0.15, () => mjSay(LINES.slabOver(fmt(S.nLine)))); ev(S.cut - 0.16, () => mjDo('shoot', { from: 0.42, dur: 0.45 })); }
@@ -1844,7 +1872,7 @@ function drawSlabUI(t) {
   }
   if (t >= S.look0 && t < S.mold0 + 0.3) {   // 合わない所：はみ出す（縁より上）・すき間（画面で箱に隠れていない、いちばん広く空いた所）
     ui.globalAlpha = clamp(Math.min((t - S.look0) / 0.2, (S.mold0 + 0.3 - t) / 0.25), 0, 1);
-    if (unit.hh > HLOD + 0.3) { const s = S3(N0.P.x, S.base + unit.hh, N0.P.z); inkTag(s.x, s.y - 42, [{ t: 'はみ出す', font: jp(13, 700), fill: TAPE }]); }
+    if (unit.hh > S.top + 0.3) { const s = S3(N0.P.x, S.base + unit.hh, N0.P.z); inkTag(s.x, s.y - 42, [{ t: 'はみ出す', font: jp(13, 700), fill: TAPE }]); }
     if (S.gapS === undefined) { const rs = S.nat.map((N) => natRect(N, S.base, S.base + unit.hh)), mp = rimAt(fr), ms = S3(mp.x, mp.y, mp.z); rs.push({ x0: ms.x - 150, x1: ms.x + 70, y0: ms.y - 150, y1: ms.y + 20 }); let best = null, bd = -1;   // 箱と、メジャー君（と一言）の所は避ける
       for (const q of ringPts(90, 0.85)) { const p = { x: HOME.x + q.x, z: HOME.z + q.z }, sc = S3(p.x, S.base, p.z); if (rs.some((r) => sc.x > r.x0 - 40 && sc.x < r.x1 + 40 && sc.y > r.y0 - 20 && sc.y < r.y1 + 30)) continue;
         const d = Math.min(...S.nat.map((N) => Math.hypot(N.P.x - p.x, N.P.z - p.z))); if (d > bd) { bd = d; best = p; } }
@@ -1859,17 +1887,17 @@ function drawSlabUI(t) {
     ui.globalAlpha = 1 - d / 0.35; ui.strokeStyle = RED; ui.lineWidth = 3.5; ui.lineCap = ui.lineJoin = 'round'; ui.beginPath(); ui.moveTo(pts[0].x, pts[0].y); ui.lineTo(fr2.x, fr2.y); ui.lineTo(pts[3].x, pts[3].y); ui.stroke(); ui.globalAlpha = 1;
   });
   if (t >= N0.st + 0.3 && t < N0.end + 0.6) {   // 1 棟分の板の厚さ（板の、手前に見える縁に）
-    const s = edgeShot(S.base + S.ts); ui.globalAlpha = clamp(Math.min((t - N0.st - 0.3) / 0.2, (N0.end + 0.6 - t) / 0.3), 0, 1);
+    const s = edgeShot(S.lv(1)); ui.globalAlpha = clamp(Math.min((t - N0.st - 0.3) / 0.2, (N0.end + 0.6 - t) / 0.3), 0, 1);
     inkTag(s.x, Math.min(s.y + 12, L.by - 140), [{ t: '1 ' + unit.ctr + '分 ＝ 厚さ ', font: jp(13, 700), fill: TAPE }, { t: S.ts.toFixed(2), font: num(18), fill: TAPE }, { t: ' m の板', font: jp(13, 700), fill: TAPE }]); ui.globalAlpha = 1;
   }
   if (t >= N0.st + 0.3) {   // 積んだ枚数のテープ：手前の縁の外に立て、板の境目ごとに番号。端数の 1 枚が入ると縁より上まで伸び、切ったら縁の所に赤で数
     const nf = S.nat.filter((N) => t >= N.st).length + S.rest.filter((R) => t >= R.land).length, frOk = S.cut != null && t >= S.cut + 0.1, a = clamp((t - N0.st - 0.3) / 0.3, 0, 1);
     const p0 = rimAt(fr), r = Math.hypot(p0.x - HOME.x, p0.z - HOME.z) || 1, off = clamp(RM * 0.06, 2, 10), ox = (p0.x - HOME.x) / r * off, oz = (p0.z - HOME.z) / r * off;
-    const at = (y) => S3(p0.x + ox, y, p0.z + oz), A = at(S.base), Bq = at(frOk ? HLOD : Math.max(HLOD, S.base + nf * S.ts)), px = Math.abs(at(S.base + S.ts).y - A.y), step = px >= 13 ? 1 : px >= 6.5 ? 2 : 5; ui.save(); ui.globalAlpha = a;   // 番号は、画面で重ならない間隔で
+    const at = (y) => S3(p0.x + ox, y, p0.z + oz), A = at(S.base), Bq = at(frOk ? S.top : Math.max(S.top, S.lvf(nf))), px = Math.abs(at(S.lv(1)).y - A.y), step = px >= 13 ? 1 : px >= 6.5 ? 2 : 5; ui.save(); ui.globalAlpha = a;   // 番号は、画面で重ならない間隔で
     ui.lineCap = 'butt'; ui.strokeStyle = INK; ui.lineWidth = 16; ui.beginPath(); ui.moveTo(A.x, A.y); ui.lineTo(Bq.x, Bq.y); ui.stroke(); ui.strokeStyle = TAPE; ui.lineWidth = 12; ui.stroke();
     ui.font = num(12, 600); ui.textBaseline = 'middle'; const nt = frOk ? NW : nf;
-    for (let i = 1; i <= nt; i++) { const q = at(S.base + i * S.ts); ui.strokeStyle = INK; ui.lineWidth = 1.5; ui.beginPath(); ui.moveTo(q.x - 8, q.y); ui.lineTo(q.x + 3, q.y); ui.stroke(); if (i % step === 0 || i === nt) { ui.textAlign = 'right'; ui.fillStyle = INK; ui.lineWidth = 3; ui.strokeStyle = 'rgba(255,255,255,0.9)'; ui.strokeText(String(i), q.x - 12, q.y); ui.fillText(String(i), q.x - 12, q.y); } }
-    if (frOk) { const q = at(HLOD); ui.fillStyle = RED; ui.fillRect(q.x - 12, q.y - 1.5, 18, 3); ui.font = num(16); ui.textAlign = 'right'; ui.lineWidth = 3.5; ui.strokeStyle = 'rgba(255,255,255,0.9)'; ui.strokeText(bigNum(), q.x - 14, q.y - 1); ui.fillText(bigNum(), q.x - 14, q.y - 1); }
+    for (let i = 1; i <= nt; i++) { const q = at(S.lvf(i)); ui.strokeStyle = INK; ui.lineWidth = 1.5; ui.beginPath(); ui.moveTo(q.x - 8, q.y); ui.lineTo(q.x + 3, q.y); ui.stroke(); if (i % step === 0 || i === nt) { ui.textAlign = 'right'; ui.fillStyle = INK; ui.lineWidth = 3; ui.strokeStyle = 'rgba(255,255,255,0.9)'; ui.strokeText(String(i), q.x - 12, q.y); ui.fillText(String(i), q.x - 12, q.y); } }
+    if (frOk) { const q = at(S.top); ui.fillStyle = RED; ui.fillRect(q.x - 12, q.y - 1.5, 18, 3); ui.font = num(16); ui.textAlign = 'right'; ui.lineWidth = 3.5; ui.strokeStyle = 'rgba(255,255,255,0.9)'; ui.strokeText(bigNum(), q.x - 14, q.y - 1); ui.fillText(bigNum(), q.x - 14, q.y - 1); }
     ui.restore();
   }
 }
@@ -2398,7 +2426,7 @@ function step(dt) {
 let shadowKey = '';
 function render() {
   updateCamera();
-  cBg.copy(cPaper).lerp(cSky, mapK); scene.fog.color.copy(cBg); const FS = (TG.ward ? RMAX / 120 : Math.max(1, SR, DH / 200)) * lerp(1, 1.8, ease(treeK)); scene.fog.near = lerp(620, 900, mapK) * FS * fogK; scene.fog.far = lerp(1700, 2600, mapK) * FS * fogK;
+  cBg.copy(cPaper).lerp(cSky, mapK); scene.fog.color.copy(cBg); const FS = (TG.ward ? RMAX / 120 : Math.max(1, SR, DH / 200, atDome() ? Math.max(unit.h, unit.hh) / 200 : 0, atDome() ? Math.max(unit.d, unit.w) / (2 * RM0) : 0)) * lerp(1, 1.8, ease(treeK)); scene.fog.near = lerp(620, 900, mapK) * FS * fogK; scene.fog.far = lerp(1700, 2600, mapK) * FS * fogK;
   veil.visible = mapK < 0.995; veil.material.opacity = 1 - ease(mapK);
   // 影は、ドーム・ふた・光の的が動いた時だけ描き直す（建物は動かないので）
   const sk = [pos.x, pos.y, pos.z, pos.tilt, landFlash, lid.position.x, lid.position.y, lid.quaternion.w, lid.scale.y, sun.target.position.x, sun.target.position.z].map((v) => v.toFixed(2)).join() + (lid.visible ? 'L' : '') + (solidK > 0.5 ? 'S' : '') + hero.visible + unit.key + Wd.key + TG.key + shapeKey + city.mesh.visible + domeStatic.visible + (top === 'tsumu' || top === 'menseki' ? clock : '') + (pile?.slab && top === 'furu' && fs !== 'home' ? Math.min(ts(), pile.T.res1 + 1).toFixed(2) : '') + (treeSt() && nz.st === 'tree' ? clock : '');   // スカイツリーが倒れる間も、影を作り直す   // 板の見せ場は、箱が動く・消えるたびに影を作り直す（前は、消えた箱の影が結果の絵に残っていた）
@@ -2862,6 +2890,7 @@ function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now;
 requestAnimationFrame(loop);
 
 // 確かめ用の入口（内蔵ブラウザは裏に回ると描画が止まるので、時間を外から進める）
+function P_diag() { return window.__proto._d0(); }
 window.__proto = {
   advance(sec, fps = 60) { const n = Math.max(1, Math.round(sec * fps)); for (let i = 0; i < n; i++) { step(1 / fps); updateCamera(); } render(); return { clock: +clock.toFixed(2), top, fs, os, ts: +ts().toFixed(2), shown, inside: inside.length, pending }; },
   pause(on = true) { paused = on; },
@@ -2873,7 +2902,9 @@ window.__proto = {
   },
   setSize(w, h, pr = 1.5) { forced = w ? { w, h, pr } : null; resize(); render(); return { W, H, PR }; },
   outline(on) { OUTLINE = on; render(); },
-  preset: (c) => runPreset(c), small: (n = 8) => B.map((b, i) => [b.name, b.vol, i]).filter((q) => q[0]).sort((a, b) => a[1] - b[1]).slice(0, n), ovInfo: () => (ov ? { r: ov.r, fit: ov.fit, rim: ov.rim, up: ov.up, TH: ov.TH, T: ov.T } : null),   // 確かめ用（12-05）
+  scan: () => { const c = {}, ex = {}; for (let i = 0; i < B.length; i++) { const u = unitFromBuilding(i); if (!u || !(u.vol > 0)) continue; const w = stillOf(u); const k = w ? (w.why === 'big' && w.r < 1 ? 'over' : w.why) : 'ok'; c[k] = (c[k] || 0) + 1; if (k !== 'ok' && k !== 'over' && !ex[k]) ex[k] = [B[i].name, i, +w.r.toFixed(1), +u.hh.toFixed(1), +u.area.toFixed(0)]; } fitMemo = { k: '', v: null }; return { c, ex }; },   // 確かめ用：今の測りたい物に、街の建物を全部ものさしにした時の内訳
+  useU(i) { setUnit(unitFromBuilding(i), top); sceneHome(1e9); return P_diag(); },   // 確かめ用：番号で選んだ建物をものさしに
+  preset: (c) => runPreset(c), diag: () => P_diag(), _d0: () => ({ top, fs, T: TG.key, U: unit.key, still: stillOf(unit), over: !!overOf(unit), NW, RATIO: +RATIO.toPrecision(4), slab: !!pile.slab, tm: tm && { n: +tm.n.toPrecision(4), total: tm.total, st: tm.st }, ms: ms && { mode: ms.mode, n: +ms.n.toPrecision(4), st: ms.st }, uh: unit.h, uhh: unit.hh, ua: unit.area, uv: unit.vol, DH, AREA, DVOL, HLOD }), small: (n = 8) => B.map((b, i) => [b.name, b.vol, i]).filter((q) => q[0]).sort((a, b) => a[1] - b[1]).slice(0, n), ovInfo: () => (ov ? { r: ov.r, fit: ov.fit, rim: ov.rim, up: ov.up, TH: ov.TH, T: ov.T } : null),   // 確かめ用（12-05）
   show(t) { if (top !== 'furu') return false; homeIntro(true, 99); measured = true; startShow(); this.advance(Math.max(t, 0.001)); return pile.T; },   // 見せ場の t 秒目へ
   ms: () => (ms ? { n: +ms.n.toFixed(4), mode: ms.mode, st: ms.st, t: +(clock - ms.t0).toFixed(2), T: ms.T, cells: ms.cells.length, full: ms.cells.filter((c) => c.full).length, sum: +ms.sum.toFixed(4), shown: +ms.shown.toFixed(3), cd: +ms.cd.toFixed(2), cw: +ms.cw.toFixed(2) } : null),   // 面積（確かめ用）
   toOku() { enterOku(); }, toFuru(i) { return enterFuru(i == null ? null : unitFromBuilding(i), 1.2); }, toTsumu(i) { if (atTown()) return enterFuru(i == null ? null : unitFromBuilding(i), 1, 'tsumu'); if (i != null) setUnit(unitFromBuilding(i), 'tsumu'); farVeil = 1; tsumuHome(1); return true; },
