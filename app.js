@@ -1451,6 +1451,7 @@ getTowers().then(ensureTowerUnits).catch(() => {});
 const perimOf = (r) => r.reduce((a, q, i) => a + Math.hypot(r[(i + 1) % r.length][0] - q[0], r[(i + 1) % r.length][1] - q[1]), 0);
 const qtyOf = (o) => (top === 'tsumu' ? o.h.toFixed(1) + ' m' : top === 'menseki' ? fmt(o.area) + ' m²' : top === 'furu' ? (o.vol >= 1e5 ? (o.vol / 1e4).toFixed(1) + ' 万 m³' : fmt(o.vol) + ' m³') : top === 'oku' ? fmt(o.area) + ' m²' : o.ring ? '1 周 ' + fmt(perimOf(o.ring)) + ' m' : '');
 const PRESETS = [
+  { t: '文京区役所の体積は、私立東洋高等学校 何個分？（板にして積む）', tab: 'furu', T: 'b:文京区役所', U: 'b:私立東洋高等学校' },
   { t: '東京ドームの体積は、見本の家 何個分？', tab: 'furu', T: 'dome', U: 'sample' },
   { t: '東京ドームの面積は、見本の家 何個分？', tab: 'menseki', T: 'dome', U: 'sample' },
   { t: '文京区の面積は、東京ドーム 何個分？', tab: 'menseki', T: 'ward', U: 'dome' },
@@ -1533,7 +1534,7 @@ function menuRows() {
     rows.push({ t: '地図で選ぶ（建物を押す）', id: 'mPick', data: 'U', main: true });
     rows.push({ t: '見本の家（架空）', s: qtyOf(SAMPLE), id: 'mU', data: SAMPLE, cur: unit === SAMPLE });
     if (top === 'tsumu' || top === 'menseki') rows.push({ t: '東京ドーム', s: qtyOf(DOME_U), id: 'mU', data: DOME_U, cur: unit === DOME_U });   // ものさしの東京ドームは、高さと面積で
-    if (atDome()) for (const id of TOWER_IDS) if (TOWER_U[id]) rows.push({ t: TOWER_U[id].name, s: TOWER_U[id].h.toFixed(1) + (top === 'tsumu' ? ' m' : ' m（高さ）'), id: 'mU', data: TOWER_U[id], cur: unit === TOWER_U[id] });
+    if (atDome()) for (const id of TOWER_IDS) if (id !== 'skytree' && TOWER_U[id]) rows.push({ t: TOWER_U[id].name, s: TOWER_U[id].h.toFixed(1) + (top === 'tsumu' ? ' m' : ' m（高さ）'), id: 'mU', data: TOWER_U[id], cur: unit === TOWER_U[id] });
     if (lastU) rows.push({ t: lastU.label ?? lastU.name, s: qtyOf(lastU), id: 'mU', data: lastU, cur: unit.key === lastU.key });
   } else if (k === 'P') PRESETS.forEach((c, i) => rows.push({ t: c.t, id: 'mPreset', data: i }));
   return rows;
@@ -1602,7 +1603,8 @@ async function runPreset(i) {
   let T = DOME_T;
   if (c.T.startsWith('tw:') || c.U.startsWith('tw:') || c.U === 'castle') { const d = await getTowers().catch(() => null); if (!d || busy()) return; ensureTowerUnits(d); if (c.T.startsWith('tw:')) T = towerTarget(c.T.slice(3), d[c.T.slice(3)]); }
   if (c.T.startsWith('b:')) { if (Wd !== city) { setWorld(city); pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; camT.set(HOME.x, 0, HOME.z); farVeil = 1; lastPlace = null; } const bi = B.findIndex((b) => b.name === c.T.slice(2)); if (bi >= 0) T = (cityT[bi] ??= targetFromBuilding(bi)) ?? DOME_T; }
-  const U = c.U === 'dome' ? DOME_U : c.U === 'castle' ? (CASTLE_U ?? SAMPLE) : c.U.startsWith('tw:') ? (TOWER_U[c.U.slice(3)] ?? SAMPLE) : SAMPLE;
+  let U = c.U === 'dome' ? DOME_U : c.U === 'castle' ? (CASTLE_U ?? SAMPLE) : c.U.startsWith('tw:') ? (TOWER_U[c.U.slice(3)] ?? SAMPLE) : SAMPLE;
+  if (c.U.startsWith('b:')) { if (Wd !== city) { setWorld(city); pos.x = HOME.x; pos.z = HOME.z; pos.y = 0; camT.set(HOME.x, 0, HOME.z); farVeil = 1; lastPlace = null; } const bi = B.findIndex((b) => b.name === c.U.slice(2)); if (bi >= 0) U = unitFromBuilding(bi); }
   if (c.tab === 'oku') { if (unit.only) setUnit(SAMPLE, 'furu'); const ch = setTarget(T); if (atDome()) enterOku(!!firstDone); else if (ch) restartScene(); return; }
   if (atTown()) { setTarget(T); enterFuru(U, WAIT, c.tab); return; }
   if (c.tab === 'tsumu') { mensekiClear(); setTarget(T); if (unit !== U) setUnit(U, 'tsumu'); farVeil = 1; startBlend(0.6); tsumuHome(WAIT); }
