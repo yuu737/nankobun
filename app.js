@@ -665,7 +665,7 @@ let towersP = null; const towerRecs = {};
 const getTowers = () => (towersP ??= fetch('./data/towers.json').then((r) => r.json()));
 function towerTarget(id, d) {
   if (towerRecs[id]) return towerRecs[id]; let A = 0; d.ring.forEach((a, j) => { const b = d.ring[(j + 1) % d.ring.length]; A += a[0] * b[1] - b[0] * a[1]; }); A = Math.abs(A) / 2;
-  return (towerRecs[id] = { key: 'tw:' + id, dome: false, tower3d: true, only: 'tsumu', name: d.name, label: d.name, ring: d.ring, ang: 0, h: d.h, hb: d.h, vol: A * d.h, area: A, hSrc: 'PLATEAU の LOD2 の形のてっぺん', tower: null, clearR: d.clearR, tri: new Float32Array(d.tower), rest: new Float32Array(d.rest), note: d.note, city: d.city });
+  return (towerRecs[id] = { key: 'tw:' + id, dome: false, tower3d: true, name: d.name, label: d.name, ring: d.ring, ang: 0, h: d.h, hb: d.h, vol: A * d.h, area: A, hSrc: 'PLATEAU の LOD2 の形のてっぺん', tower: null, clearR: d.clearR, tri: new Float32Array(d.tower), rest: new Float32Array(d.rest), note: d.note, city: d.city });
 }
 // 区まるごと（12-02）：文京区の境（国土数値情報の行政区域）を、面積で比べる時だけの測りたい物にする。足元＝境の中の広さ
 let wardP = null;
@@ -676,9 +676,11 @@ const getWard = () => (wardP ??= fetch('./data/ward_bunkyo.json').then((r) => r.
 function chooseWard() {   // 文京区を測りたい物にして、敷くの場面へ（ものさしは東京ドーム）
   return getWard().then((T) => { if (fs === 'ret' || busy() || !atDome()) return false; if (top === 'nazoru') nzLeave(); tsumuClear(); top = 'menseki'; setTarget(T); if (unit !== DOME_U) setUnit(DOME_U, 'menseki'); farVeil = 1; startBlend(0.6); mensekiHome(WAIT); return true; }).catch(() => false);
 }
-function chooseTower(id) {   // LOD2 の建物を測りたい物にして、積む（高さ）の待機画面へ
+function chooseTower(id) {   // LOD2 の建物を測りたい物にする（今のタブを保持したまま待機画面へ）
   return getTowers().then((d) => { if (!d[id] || fs === 'ret' || (atTown() && os !== 'rest')) return false; const T = towerTarget(id, d[id]);
-    if (atTown()) { nzLeave(); setTarget(T); enterFuru(null, WAIT, 'tsumu'); } else { mensekiClear(); setTarget(T); farVeil = 1; startBlend(0.6); tsumuHome(WAIT); } return true; });
+    if (top === 'nazoru') nzLeave();
+    if (setTarget(T)) restartScene();
+    return true; });
 }
 function setTarget(T) {
   if (T.key === TG.key) return false; if (T.only) T.prev = TG.only ? TG.prev : TG;   // 塔を出る時に戻す物
@@ -1443,7 +1445,7 @@ function ensureTowerUnits(d) {
     const c = d[id];
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c.tower), 3)); g.computeVertexNormals();
     const xs = c.ring.map((q) => q[0]), zs = c.ring.map((q) => q[1]), A = ringArea(c.ring);
-    TOWER_U[id] = { key: 'twU:' + id, towerU: true, name: c.name, label: c.name, ctr: '個', tag: c.name, d: Math.max(...xs) - Math.min(...xs), w: Math.max(...zs) - Math.min(...zs), hh: c.h, h: c.h, hSrc: c.name + 'も PLATEAU の LOD2 の形', area: A, vol: A * c.h, fl: 1, ring: null, geo: g, only: 'tsumu' };
+    TOWER_U[id] = { key: 'twU:' + id, towerU: true, name: c.name, label: c.name, ctr: '個', tag: c.name, d: Math.max(...xs) - Math.min(...xs), w: Math.max(...zs) - Math.min(...zs), hh: c.h, h: c.h, hSrc: c.name + 'も PLATEAU の LOD2 の形', area: A, vol: A * c.h, fl: 1, ring: null, geo: g };
   }
   CASTLE_U = TOWER_U.nagoyajo ?? null;
 }
@@ -1527,14 +1529,14 @@ function menuRows() {
     rows.push({ t: '地図で選ぶ（建物を押す）', id: 'mPick', data: 'T', main: true });
     if (!TG.dome || unit !== SAMPLE) rows.push({ t: 'はじめに戻す（東京ドーム × 見本の家）', id: 'mReset' });
     rows.push({ t: '東京ドーム', s: qtyOf(DOME_T), id: 'mT', data: DOME_T, cur: TG.dome });
-    if (atDome() && towerData) for (const id of TOWER_IDS) if (towerData[id]) rows.push({ t: towerData[id].name, s: towerData[id].h.toFixed(1) + (top === 'tsumu' ? ' m' : ' m（高さ）'), id: 'mTower', data: id, cur: TG.key === 'tw:' + id });
+    if (towerData) for (const id of TOWER_IDS) if (towerData[id]) { const tw = towerTarget(id, towerData[id]); rows.push({ t: tw.name, s: qtyOf(tw), id: 'mTower', data: id, cur: TG.key === 'tw:' + id }); }
     if (top === 'menseki') rows.push({ t: '文京区（区まるごと）', s: '11.3 km²', id: 'mWard', cur: !!TG.ward });   // 区は、面積で比べる時だけ
     if (lastT && !lastT.dome) rows.push({ t: lastT.name, s: qtyOf(lastT), id: 'mT', data: lastT, cur: TG.key === lastT.key });
   } else if (k === 'U') {
     rows.push({ t: '地図で選ぶ（建物を押す）', id: 'mPick', data: 'U', main: true });
     rows.push({ t: '見本の家（架空）', s: qtyOf(SAMPLE), id: 'mU', data: SAMPLE, cur: unit === SAMPLE });
     if (top === 'tsumu' || top === 'menseki') rows.push({ t: '東京ドーム', s: qtyOf(DOME_U), id: 'mU', data: DOME_U, cur: unit === DOME_U });   // ものさしの東京ドームは、高さと面積で
-    if (atDome()) for (const id of TOWER_IDS) if (id !== 'skytree' && TOWER_U[id]) rows.push({ t: TOWER_U[id].name, s: TOWER_U[id].h.toFixed(1) + (top === 'tsumu' ? ' m' : ' m（高さ）'), id: 'mU', data: TOWER_U[id], cur: unit === TOWER_U[id] });
+    if (atDome()) for (const id of TOWER_IDS) if (id !== 'skytree' && TOWER_U[id]) rows.push({ t: TOWER_U[id].name, s: qtyOf(TOWER_U[id]), id: 'mU', data: TOWER_U[id], cur: unit === TOWER_U[id] });
     if (lastU) rows.push({ t: lastU.label ?? lastU.name, s: qtyOf(lastU), id: 'mU', data: lastU, cur: unit.key === lastU.key });
   } else if (k === 'P') PRESETS.forEach((c, i) => rows.push({ t: c.t, id: 'mPreset', data: i }));
   return rows;
